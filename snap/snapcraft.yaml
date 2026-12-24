@@ -12,7 +12,8 @@
 #   icons, Mesa/GPU drivers, Wayland socket setup) and auto-connects the
 #   desktop, desktop-legacy, wayland, x11, opengl and gsettings plugs.
 # - Ubuntu 24.04 does not ship PySide6 distro packages, so PySide6-Essentials
-#   and Pillow are installed from PyPI into the snap.
+#   and Pillow are installed from PyPI into the snap. The launcher puts
+#   PySide6's bundled Qt libraries ahead of any staged system Qt.
 # - Only "home" is added on top, so captures/settings in ~/Pictures/One4All
 #   (or an existing ~/Pictures/SnagPak folder) and files picked in Open/Export
 #   dialogs are reachable. No network plug.
@@ -71,7 +72,6 @@ parts:
     stage-packages:
       - python3
       - python3-pil
-      - qt6-wayland
       - libxcb-cursor0
       - libegl1
       - libgl1

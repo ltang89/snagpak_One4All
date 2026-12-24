@@ -8,10 +8,18 @@ TRIPLET="${SNAP_LAUNCHER_ARCH_TRIPLET:-$(uname -m)-linux-gnu}"
 export PYTHONPATH="$SNAP/lib/one4all:$SNAP/lib/python3/site-packages:$SNAP/usr/lib/python3/dist-packages${PYTHONPATH:+:$PYTHONPATH}"
 export PYTHONNOUSERSITE=1
 
+# Prefer PySide6's bundled Qt. The gnome extension puts staged system Qt on
+# LD_LIBRARY_PATH, and mixing that Qt with PySide6's Qt fails at import with
+# "undefined symbol ... Qt_6_PRIVATE_API".
+PYSIDE_QT="$SNAP/lib/python3/site-packages/PySide6/Qt"
+if [ -d "$PYSIDE_QT/lib" ]; then
+  export LD_LIBRARY_PATH="$PYSIDE_QT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+
 # Qt platform / image-format plugins from the bundled PySide6 Qt, with a
 # fallback to staged system Qt 6 plugins when present.
 for p in \
-  "$SNAP/lib/python3/site-packages/PySide6/Qt/plugins" \
+  "$PYSIDE_QT/plugins" \
   "$SNAP/usr/lib/$TRIPLET/qt6/plugins"; do
   if [ -d "$p" ]; then
     export QT_PLUGIN_PATH="$p${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"

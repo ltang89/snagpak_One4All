@@ -5,8 +5,9 @@ Files:
 - `snap/snapcraft.yaml`: core24, strict confinement, `gnome` extension, `home` plug.
 - `snap/gui/one4all.desktop`: launcher entry (copy of `packaging/one4all.desktop`).
 - `snap/gui/icon.png`: 256x256 icon.
-- `snap/local/one4all-launch`: launcher that sets PYTHONPATH, QT_PLUGIN_PATH and
-  points `ONE4ALL_DATA_DIR` at `~/Pictures/One4All` in the real home folder
+- `snap/local/one4all-launch`: launcher that sets PYTHONPATH, puts PySide6's
+  bundled Qt libraries and plugins ahead of staged system Qt, and points
+  `ONE4ALL_DATA_DIR` at `~/Pictures/One4All` in the real home folder
   (snapd remaps HOME to `~/snap/one4all/<rev>`). If only `~/Pictures/SnagPak`
   exists, that folder is used in place.
 
