@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Course player</title>
+  <link rel="stylesheet" href="player.css">
+</head>
+<body>
+  <a class="skip-link" href="#lesson-main">Skip to lesson</a>
+  <header class="topbar">
+    <div class="brand">
+      <p class="eyebrow">Course</p>
+      <h1 id="course-title">Loading…</h1>
+    </div>
+    <form class="search" role="search" id="search-form">
+      <label for="search-input">Search this course</label>
+      <input id="search-input" type="search" autocomplete="off" placeholder="Search lessons">
+    </form>
+    <p id="status-pill" class="status-pill" hidden></p>
+  </header>
+  <div class="layout">
+    <nav class="sidebar" aria-label="Lessons">
+      <h2>Lessons</h2>
+      <ol id="lesson-nav"></ol>
+      <div id="search-results" class="search-results" hidden>
+        <h2>Search results</h2>
+        <ul id="search-list"></ul>
+      </div>
+    </nav>
+    <main id="lesson-main" tabindex="-1">
+      <article id="lesson-article" aria-live="polite"></article>
+    </main>
+  </div>
+  <script src="course-data.js"></script>
+  <script src="tracker.js"></script>
+  <script src="player.js"></script>
+</body>
+</html>

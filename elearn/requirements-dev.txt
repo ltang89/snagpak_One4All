@@ -1,0 +1,6 @@
+# Dev-only tools for elearn tests. pyproject.toml is wired after the PySide6 port.
+pytest>=7
+jsonschema>=4
+lxml>=4
+playwright>=1.40
+Pillow>=9.0
