@@ -1,19 +1,19 @@
-"""Tests for SnagPak v3.4 Insert tool: stamp library, floating images, tint, opacity."""
+"""Tests for One4All v3.4 Insert tool: stamp library, floating images, tint, opacity."""
 from __future__ import annotations
 
 import pytest
-from snagpak.qt import QPointF, Qt
-from snagpak.qt import QColor, QImage
-from snagpak.qt import QTest
-from snagpak.qt import QApplication, QLabel, QPushButton, QToolButton
+from one4all.qt import QPointF, Qt
+from one4all.qt import QColor, QImage
+from one4all.qt import QTest
+from one4all.qt import QApplication, QLabel, QPushButton, QToolButton
 
-import snagpak
-from snagpak import stamps
-from snagpak.config import Settings
-from snagpak.editor import EditorWidget, TOOL_SPECS, load_image_with_alpha
-from snagpak.insert_dialog import StampLibraryDialog
-from snagpak.items import ImageItem, item_from_dict
-from snagpak.library import Library
+import one4all
+from one4all import stamps
+from one4all.config import Settings
+from one4all.editor import EditorWidget, TOOL_SPECS, load_image_with_alpha
+from one4all.insert_dialog import StampLibraryDialog
+from one4all.items import ImageItem, item_from_dict
+from one4all.library import Library
 
 L = Qt.MouseButton.LeftButton
 N = Qt.KeyboardModifier.NoModifier
@@ -71,7 +71,7 @@ def visible_pixels(im: QImage) -> int:
 
 # ------------------------------------------------------------------ library
 def test_version_is_3_4():
-    assert snagpak.__version__ in ("3.4.0", "3.4.1", "3.4.2", "3.4.4", "3.4.5", "3.4.6", "3.4.7", "3.4.8", "4.0.0")
+    assert one4all.__version__ in ("3.4.0", "3.4.1", "3.4.2", "3.4.4", "3.4.5", "3.4.6", "3.4.7", "3.4.8", "4.0.0")
     assert ("insert", "Insert", "I") in TOOL_SPECS
 
 
@@ -207,8 +207,8 @@ def test_drag_resize_handle(editor):
     vp = ed.view.viewport()
     start = ed.view.mapFromScene(br)
     end = ed.view.mapFromScene(br + QPointF(64, 64))
-    from snagpak.qt import QEvent
-    from snagpak.qt import QMouseEvent
+    from one4all.qt import QEvent
+    from one4all.qt import QMouseEvent
     NB = Qt.MouseButton.NoButton
     mid = QPointF((start.x() + end.x()) / 2, (start.y() + end.y()) / 2)
     for typ, pt, btn, btns in ((QEvent.Type.MouseButtonPress, QPointF(start), L, L),

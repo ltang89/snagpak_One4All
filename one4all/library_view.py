@@ -4,7 +4,7 @@ from __future__ import annotations
 import calendar
 import json
 
-from .qt import qt_exec, event_point, QMimeData, QSize, Qt, pyqtSignal
+from .qt import qt_exec, event_point, QMimeData, QSize, Qt, Signal
 from .qt import QIcon, QPixmap
 from .qt import (QAbstractItemView, QComboBox, QFileDialog, QFormLayout, QHBoxLayout,
                              QInputDialog, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem,
@@ -42,7 +42,7 @@ class CaptureGrid(QListWidget):
 
 
 class Sidebar(QTreeWidget):
-    dropped = pyqtSignal(list, object)   # capture ids, folder id (None = unfiled)
+    dropped = Signal(list, object)   # capture ids, folder id (None = unfiled)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -75,9 +75,9 @@ class Sidebar(QTreeWidget):
 class LibrarySidebarPanel(QWidget):
     """Persistent left Library sidebar with Dates, Folders (nested) and Tags."""
 
-    filter_selected = pyqtSignal(object)   # ("date"|"folder"|"tag", value)
-    changed = pyqtSignal()
-    status = pyqtSignal(str)
+    filter_selected = Signal(object)   # ("date"|"folder"|"tag", value)
+    changed = Signal()
+    status = Signal(str)
 
     def __init__(self, library, parent=None):
         super().__init__(parent)
@@ -240,9 +240,9 @@ class LibrarySidebarPanel(QWidget):
 class LibraryView(QWidget):
     """Searchable thumbnail grid + inspector (uses shared or embedded sidebar)."""
 
-    open_requested = pyqtSignal(int)
-    changed = pyqtSignal()
-    status = pyqtSignal(str)
+    open_requested = Signal(int)
+    changed = Signal()
+    status = Signal(str)
 
     def __init__(self, library, sidebar_panel: LibrarySidebarPanel | None = None, parent=None):
         super().__init__(parent)

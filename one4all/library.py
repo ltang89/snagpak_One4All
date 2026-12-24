@@ -1,7 +1,9 @@
-"""Persistent capture library: SQLite + real files mirrored in ~/Pictures/SnagPak.
+"""Persistent capture library: SQLite + real files mirrored in ~/Pictures/One4All.
 
-Default location: ~/Pictures/SnagPak (override with SNAGPAK_DATA_DIR).
-Each capture is stored as a real PNG in ~/Pictures/SnagPak (or its mirrored
+Default location: ~/Pictures/One4All (override with ONE4ALL_DATA_DIR).
+If ~/Pictures/SnagPak exists and ~/Pictures/One4All does not, the old folder
+is used in place so existing captures are not moved.
+Each capture is stored as a real PNG in the library folder (or its mirrored
 subfolder), with SQLite tracking metadata, editable annotation layers (JSON),
 folders/subfolders, and tags.
 """

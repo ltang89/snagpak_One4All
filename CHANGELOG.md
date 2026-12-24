@@ -1,8 +1,15 @@
 # Changelog
 
-All notable changes to SnagPak (formerly SnapTray) are documented in this file.
+All notable changes to One4All (formerly SnagPak, and SnapTray before that) are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Changed
+
+- Ported Qt from PyQt5/PyQt6 to PySide6 (LGPL) and dropped Windows 8.1. Targets are Windows 10/11 and Linux (Wayland + X11).
+- Renamed the product to One4All: display name, window titles, `APP_NAME`, CLI (`one4all`, with a `snagpak` alias for one release), installers, desktop entry, AppStream metadata, and default capture folder (`~/Pictures/One4All`). If `~/Pictures/SnagPak` exists and `~/Pictures/One4All` does not, the old folder is used in place. Existing SnagPak settings are read when the new config is absent.
 
 ## [4.0.0] - 2026-12-24
 

@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# SnagPak per-user installer for Debian/Ubuntu/Mint/Pop!_OS, Fedora, Arch and openSUSE.
+# One4All per-user installer for Debian/Ubuntu/Mint/Pop!_OS, Fedora, Arch and openSUSE.
 # No root required (except optional system dependency packages).
 #
-#   ./install.sh                 install using the system python3 (needs PyQt6 + Pillow)
-#   ./install.sh --venv          create ./.venv and pip-install PyQt6 + Pillow into it
-#   ./install.sh --bind-print    also bind Print Screen to SnagPak in GNOME (Wayland)
+#   ./install.sh                 install using the system python3 (needs PySide6 + Pillow)
+#   ./install.sh --venv          create ./.venv and pip-install PySide6 + Pillow into it
+#   ./install.sh --bind-print    also bind Print Screen to One4All in GNOME (Wayland)
 #   ./install.sh --uninstall     remove the launcher, desktop entry, icons and metainfo
-#                                (your captures in ~/Pictures/SnagPak are kept)
+#                                (your captures in ~/Pictures/One4All are kept)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-APP_ID="io.github.jpalmercht_create.SnagPak"
+APP_ID="io.github.ltang89.One4All"
 BIN_DIR="$HOME/.local/bin"
 APPS_DIR="$HOME/.local/share/applications"
-ICON_SVG="$HOME/.local/share/icons/hicolor/scalable/apps/snagpak.svg"
+ICON_SVG="$HOME/.local/share/icons/hicolor/scalable/apps/one4all.svg"
 ICON_PNG_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
 META_DIR="$HOME/.local/share/metainfo"
 VENV="$HERE/.venv"
@@ -41,17 +41,20 @@ refresh_caches() {
 }
 
 if [[ "$UNINSTALL" == "1" ]]; then
-  rm -f "$BIN_DIR/snagpak" "$APPS_DIR/snagpak.desktop" "$ICON_SVG" \
-        "$ICON_PNG_DIR/snagpak.png" "$META_DIR/$APP_ID.metainfo.xml"
+  rm -f "$BIN_DIR/one4all" "$BIN_DIR/snagpak" "$APPS_DIR/one4all.desktop" "$ICON_SVG" \
+        "$ICON_PNG_DIR/one4all.png" "$META_DIR/$APP_ID.metainfo.xml"
   refresh_caches
-  echo "SnagPak launcher, desktop entry and icons removed."
-  echo "Your captures in $HOME/Pictures/SnagPak were kept."
+  echo "One4All launcher, desktop entry and icons removed."
+  echo "Your captures in $HOME/Pictures/One4All were kept."
+  if [[ -d "$HOME/Pictures/SnagPak" ]]; then
+    echo "Existing captures in $HOME/Pictures/SnagPak were kept."
+  fi
   if [[ -d "$VENV" ]]; then
     echo "The virtualenv $VENV was kept; delete it with:  rm -rf \"$VENV\""
   fi
   if command -v gsettings >/dev/null 2>&1 && \
-     gsettings get org.gnome.settings-daemon.plugins.media-keys custom-keybindings 2>/dev/null | grep -q snagpak; then
-    echo "Note: the GNOME Print Screen custom shortcut for SnagPak is still registered."
+     gsettings get org.gnome.settings-daemon.plugins.media-keys custom-keybindings 2>/dev/null | grep -q one4all; then
+    echo "Note: the GNOME Print Screen custom shortcut for One4All is still registered."
     echo "Remove it in Settings > Keyboard > Custom Shortcuts if you no longer need it."
   fi
   exit 0
@@ -67,15 +70,15 @@ distro_hint() {
   fi
   local family="$id $like"
   if command -v apt-get >/dev/null 2>&1 || [[ "$family" =~ (debian|ubuntu) ]]; then
-    echo "sudo apt install python3 python3-venv python3-pyqt6 python3-pyqt6.qtdbus python3-pil"
+    echo "sudo apt install python3 python3-venv python3-pil && python3 -m pip install --user PySide6-Essentials"
   elif command -v dnf >/dev/null 2>&1 || [[ "$family" =~ (fedora|rhel) ]]; then
-    echo "sudo dnf install python3 python3-pyqt6 python3-pillow"
+    echo "sudo dnf install python3 python3-pillow && python3 -m pip install --user PySide6-Essentials"
   elif command -v pacman >/dev/null 2>&1 || [[ "$family" =~ arch ]]; then
-    echo "sudo pacman -S python python-pyqt6 python-pillow"
+    echo "sudo pacman -S python python-pyside6 python-pillow"
   elif command -v zypper >/dev/null 2>&1 || [[ "$family" =~ (suse|opensuse) ]]; then
-    echo "sudo zypper install python3 python313-PyQt6 python313-Pillow   # package names may carry your Python version"
+    echo "sudo zypper install python3 python3-pip python3-Pillow && python3 -m pip install --user PySide6-Essentials"
   else
-    echo "install Python 3.10+, PyQt6 and Pillow with your distribution's package manager, or rerun with --venv"
+    echo "install Python 3.10+, PySide6 and Pillow, or rerun with --venv"
   fi
 }
 
@@ -84,7 +87,7 @@ fail_deps() {
   echo "Install the dependencies for your distribution:" >&2
   echo "  $(distro_hint)" >&2
   if [[ "$USE_VENV" != "1" ]]; then
-    echo "Or let SnagPak install PyQt6 + Pillow into a private virtualenv:" >&2
+    echo "Or let One4All install PySide6 + Pillow into a private virtualenv:" >&2
     echo "  ./install.sh --venv" >&2
   fi
   exit 1
@@ -104,53 +107,60 @@ if [[ "$USE_VENV" == "1" ]]; then
     "$VENV/bin/python" -m ensurepip --upgrade >/dev/null 2>&1 \
       || fail_deps "pip is not available inside the virtualenv."
   fi
-  echo "Installing PyQt6 and Pillow into $VENV ..."
+  echo "Installing PySide6 and Pillow into $VENV ..."
   "$VENV/bin/python" -m pip install -q --upgrade pip >/dev/null 2>&1 || true
   "$VENV/bin/python" -m pip install -q -r "$HERE/requirements.txt" \
-    || fail_deps "pip could not install PyQt6 and Pillow."
+    || fail_deps "pip could not install PySide6 and Pillow."
   PY="$VENV/bin/python"
-elif [[ -x "$VENV/bin/python" ]] && "$VENV/bin/python" -c "import PyQt6.QtWidgets, PIL" 2>/dev/null; then
+elif [[ -x "$VENV/bin/python" ]] && "$VENV/bin/python" -c "import PySide6.QtWidgets, PIL" 2>/dev/null; then
   # Reuse a virtualenv created by an earlier --venv install.
   PY="$VENV/bin/python"
 fi
 
-"$PY" -c "import PyQt6.QtWidgets, PIL" 2>/dev/null \
-  || fail_deps "PyQt6 and/or Pillow were not found for $PY."
-if ! "$PY" -c "import PyQt6.QtDBus" 2>/dev/null; then
-  echo "Note: PyQt6.QtDBus is not installed; SnagPak will use gnome-screenshot, grim, spectacle"
+"$PY" -c "import PySide6.QtWidgets, PIL" 2>/dev/null \
+  || fail_deps "PySide6 and/or Pillow were not found for $PY."
+if ! "$PY" -c "import PySide6.QtDBus" 2>/dev/null; then
+  echo "Note: PySide6.QtDBus is not installed; One4All will use gnome-screenshot, grim, spectacle"
   echo "      or Qt instead of the XDG Desktop Portal for captures."
 fi
 
 # ---------------------------------------------------------------- files
-mkdir -p "$BIN_DIR" "$APPS_DIR" "$(dirname "$ICON_SVG")" "$ICON_PNG_DIR" "$META_DIR" "$HOME/Pictures/SnagPak"
+mkdir -p "$BIN_DIR" "$APPS_DIR" "$(dirname "$ICON_SVG")" "$ICON_PNG_DIR" "$META_DIR"
+if [[ -d "$HOME/Pictures/SnagPak" && ! -d "$HOME/Pictures/One4All" ]]; then
+  echo "Using existing captures in $HOME/Pictures/SnagPak (files are not moved)."
+else
+  mkdir -p "$HOME/Pictures/One4All"
+fi
 
-cat > "$BIN_DIR/snagpak" <<EOF
+cat > "$BIN_DIR/one4all" <<EOF
 #!/usr/bin/env bash
 export PYTHONPATH="$HERE\${PYTHONPATH:+:\$PYTHONPATH}"
-exec "$PY" -m snagpak "\$@"
+exec "$PY" -m one4all "\$@"
 EOF
-chmod +x "$BIN_DIR/snagpak"
+chmod +x "$BIN_DIR/one4all"
+# Keep a snagpak console-script alias for one release.
+cp "$BIN_DIR/one4all" "$BIN_DIR/snagpak"
 
-cp "$HERE/assets/snagpak.svg" "$ICON_SVG"
-cp "$HERE/assets/snagpak-256.png" "$ICON_PNG_DIR/snagpak.png"
-# install.sh installs snagpak.desktop, so point <launchable> at that desktop file.
-sed -e 's|<launchable type="desktop-id">io.github.jpalmercht_create.SnagPak.desktop</launchable>|<launchable type="desktop-id">snagpak.desktop</launchable>|' \
+cp "$HERE/assets/one4all.svg" "$ICON_SVG"
+cp "$HERE/assets/one4all-256.png" "$ICON_PNG_DIR/one4all.png"
+# install.sh installs one4all.desktop, so point <launchable> at that desktop file.
+sed -e 's|<launchable type="desktop-id">io.github.ltang89.One4All.desktop</launchable>|<launchable type="desktop-id">one4all.desktop</launchable>|' \
     "$HERE/packaging/$APP_ID.metainfo.xml" > "$META_DIR/$APP_ID.metainfo.xml"
 
 # Use absolute paths so the launcher works even when ~/.local/bin is not on PATH.
-sed -e "s|^Exec=snagpak|Exec=$BIN_DIR/snagpak|" "$HERE/packaging/snagpak.desktop" \
-  > "$APPS_DIR/snagpak.desktop"
+sed -e "s|^Exec=one4all|Exec=$BIN_DIR/one4all|" "$HERE/packaging/one4all.desktop" \
+  > "$APPS_DIR/one4all.desktop"
 refresh_caches
 
 if [[ "$BIND_PRINT" == "1" ]]; then
-  PYTHONPATH="$HERE" "$PY" -c "from snagpak.config import configure_gnome_print_screen; ok, msg = configure_gnome_print_screen(command='$BIN_DIR/snagpak --capture region'); print(msg)"
+  PYTHONPATH="$HERE" "$PY" -c "from one4all.config import configure_gnome_print_screen; ok, msg = configure_gnome_print_screen(command='$BIN_DIR/one4all --capture region'); print(msg)"
 else
-  echo "Tip: to make Print Screen launch SnagPak globally on GNOME Wayland, run:"
-  echo "  ./install.sh --bind-print   (or click 'Bind in GNOME (Wayland)' in SnagPak Settings)"
+  echo "Tip: to make Print Screen launch One4All globally on GNOME Wayland, run:"
+  echo "  ./install.sh --bind-print   (or click 'Bind in GNOME (Wayland)' in One4All Settings)"
 fi
 
-echo "Installed SnagPak $("$PY" -c 'import sys; sys.path.insert(0, "'"$HERE"'"); import snagpak; print(snagpak.__version__)')."
-echo "Launch 'SnagPak' from the app grid, or run: $BIN_DIR/snagpak"
+echo "Installed One4All $("$PY" -c 'import sys; sys.path.insert(0, "'"$HERE"'"); import one4all; print(one4all.__version__)')."
+echo "Launch 'One4All' from the app grid, or run: $BIN_DIR/one4all"
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
   *) echo "($BIN_DIR is not on your PATH; add it or use the full path above.)" ;;

@@ -1,7 +1,7 @@
 """Color swatch picker (with custom QColorDialog) and floating Hover Edit Box."""
 from __future__ import annotations
 
-from .qt import qt_exec, QPoint, Qt, QTimer, pyqtSignal
+from .qt import qt_exec, QPoint, Qt, QTimer, Signal
 from .qt import QColor
 from .qt import (QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFontComboBox,
                              QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton,
@@ -72,7 +72,7 @@ TEXTURE_LABELS = [
 class ColorSwatchButton(QToolButton):
     """Compact color button with preset swatches + Custom Color (QColorDialog)."""
 
-    color_changed = pyqtSignal(QColor)
+    color_changed = Signal(QColor)
 
     def __init__(self, initial: QColor | str = "#FFE53935", tip: str = "Color",
                  allow_transparent: bool = False, parent=None):
@@ -138,7 +138,7 @@ class ColorSwatchButton(QToolButton):
 class HoverEditPopup(QFrame):
     """Floating edit box shown near a hovered or inline-edited non-flattened annotation."""
 
-    item_modified = pyqtSignal(str)   # uid
+    item_modified = Signal(str)   # uid
 
     def __init__(self, view):
         super().__init__(view.viewport())

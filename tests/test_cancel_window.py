@@ -1,14 +1,14 @@
-"""Cancelling a capture (Esc) must not open, raise or refocus the SnagPak window."""
+"""Cancelling a capture (Esc) must not open, raise or refocus the One4All window."""
 from __future__ import annotations
 
 import pytest
-from snagpak.qt import QColor, QImage
-from snagpak.qt import QApplication
+from one4all.qt import QColor, QImage
+from one4all.qt import QApplication
 
-from snagpak.capture import CaptureCancelled
-from snagpak.config import Settings
-from snagpak.library import Library
-from snagpak.main_window import MainWindow
+from one4all.capture import CaptureCancelled
+from one4all.config import Settings
+from one4all.library import Library
+from one4all.main_window import MainWindow
 
 
 @pytest.fixture(scope="session")
@@ -27,10 +27,10 @@ def picture():
 
 @pytest.fixture
 def win(qapp, tmp_path, monkeypatch):
-    monkeypatch.setenv("SNAGPAK_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ONE4ALL_DATA_DIR", str(tmp_path))
     w = MainWindow(Library(tmp_path / "lib"), Settings())
     w.resize(1000, 700)
-    monkeypatch.setattr("snagpak.main_window.grab_fullscreen_silent", lambda eng: (picture(), "portal"))
+    monkeypatch.setattr("one4all.main_window.grab_fullscreen_silent", lambda eng: (picture(), "portal"))
     yield w
     w.editor.shutdown()
     w.close()
@@ -40,7 +40,7 @@ def win(qapp, tmp_path, monkeypatch):
 
 def run_capture_now(w, monkeypatch):
     """Start capture and run the delayed _do_capture immediately."""
-    from snagpak.qt import QTimer
+    from one4all.qt import QTimer
     monkeypatch.setattr(QTimer, "singleShot", staticmethod(lambda ms, fn: fn() if callable(fn) and ms >= 300 else None))
     w.capture("region", 0)
     QApplication.processEvents()
@@ -78,7 +78,7 @@ def test_background_ipc_cancel_does_not_raise_or_activate(win, qapp, monkeypatch
     w.show()
     qapp.processEvents()
     assert w.isVisible()
-    # Simulate SnagPak being in the background (not the active window).
+    # Simulate One4All being in the background (not the active window).
     monkeypatch.setattr(w, "isActiveWindow", lambda: False)
     run_capture_now(w, monkeypatch)
     assert not w.isVisible()  # hidden for the grab
@@ -125,7 +125,7 @@ def test_successful_region_capture_still_shows_window(win, qapp, monkeypatch):
 
 def test_interactive_cancel_does_not_show_hidden_window(win, qapp, monkeypatch):
     w = win
-    monkeypatch.setattr("snagpak.main_window.grab_fullscreen_silent", lambda eng: (None, None))
+    monkeypatch.setattr("one4all.main_window.grab_fullscreen_silent", lambda eng: (None, None))
 
     def cancelled(mode):
         raise CaptureCancelled("cancelled")

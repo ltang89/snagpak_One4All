@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Build SnagPak release artifacts: .deb, source tarball and SHA256SUMS.txt.
+"""Build One4All release artifacts: .deb, source tarball and SHA256SUMS.txt.
 
-    python3 scripts/build_release.py [--out /workspace/snagpak-release]
+    python3 scripts/build_release.py [--out /workspace/one4all-release]
 
 Reproduces the layout of the existing release files:
-  snagpak_<version>_all.deb      /usr/bin/snagpak, /usr/lib/snagpak/snagpak, desktop,
+  one4all_<version>_all.deb      /usr/bin/one4all, /usr/lib/one4all/one4all, desktop,
                                   icons, metainfo, doc
-  snagpak-<version>-linux.tar.gz source tree under snagpak/ (without .venv, caches)
+  one4all-<version>-linux.tar.gz source tree under one4all/ (without .venv, caches)
 """
 from __future__ import annotations
 
@@ -25,21 +25,21 @@ EXCLUDE_NAMES = {".venv", "__pycache__", ".pytest_cache", ".git"}
 
 
 def version() -> str:
-    for line in (ROOT / "snagpak" / "__init__.py").read_text().splitlines():
+    for line in (ROOT / "one4all" / "__init__.py").read_text().splitlines():
         if line.startswith("__version__"):
             return line.split("=", 1)[1].strip().strip('"\'')
     raise SystemExit("version not found")
 
 
 LAUNCHER = """#!/bin/sh
-# SnagPak launcher (Debian/Ubuntu package)
-export PYTHONPATH="/usr/lib/snagpak${PYTHONPATH:+:$PYTHONPATH}"
-if ! python3 -c "import PyQt6.QtWidgets, PIL" >/dev/null 2>&1; then
-  echo "SnagPak: PyQt6 and/or Pillow are missing. Install them with:" >&2
-  echo "  sudo apt install python3-pyqt6 python3-pil" >&2
+# One4All launcher (Debian/Ubuntu package)
+export PYTHONPATH="/usr/lib/one4all${PYTHONPATH:+:$PYTHONPATH}"
+if ! python3 -c "import PySide6.QtWidgets, PIL" >/dev/null 2>&1; then
+  echo "One4All: PySide6 and/or Pillow are missing. Install them with:" >&2
+  echo "  python3 -m pip install --user PySide6-Essentials Pillow" >&2
   exit 1
 fi
-exec python3 -m snagpak "$@"
+exec python3 -m one4all "$@"
 """
 
 POSTINST = """#!/bin/sh
@@ -66,33 +66,36 @@ def ignore(_dir, names):
 
 
 def build_deb(ver: str, out: Path) -> Path:
-    tmp = Path(tempfile.mkdtemp(prefix="snagpak-deb-"))
-    root = tmp / f"snagpak_{ver}_all"
+    tmp = Path(tempfile.mkdtemp(prefix="one4all-deb-"))
+    root = tmp / f"one4all_{ver}_all"
     (root / "DEBIAN").mkdir(parents=True)
     (root / "usr/bin").mkdir(parents=True)
-    (root / "usr/lib/snagpak").mkdir(parents=True)
-    shutil.copytree(ROOT / "snagpak", root / "usr/lib/snagpak/snagpak", ignore=ignore)
-    launcher = root / "usr/bin/snagpak"
+    (root / "usr/lib/one4all").mkdir(parents=True)
+    shutil.copytree(ROOT / "one4all", root / "usr/lib/one4all/one4all", ignore=ignore)
+    launcher = root / "usr/bin/one4all"
     launcher.write_text(LAUNCHER)
     launcher.chmod(0o755)
+    alias = root / "usr/bin/snagpak"
+    alias.write_text(LAUNCHER)
+    alias.chmod(0o755)
     apps = root / "usr/share/applications"
     apps.mkdir(parents=True)
-    shutil.copy2(ROOT / "packaging/snagpak.desktop", apps / "snagpak.desktop")
+    shutil.copy2(ROOT / "packaging/one4all.desktop", apps / "one4all.desktop")
     for size in (16, 24, 32, 48, 64, 128, 256, 512):
         d = root / f"usr/share/icons/hicolor/{size}x{size}/apps"
         d.mkdir(parents=True)
-        shutil.copy2(ROOT / f"assets/snagpak-{size}.png", d / "snagpak.png")
+        shutil.copy2(ROOT / f"assets/one4all-{size}.png", d / "one4all.png")
     d = root / "usr/share/icons/hicolor/scalable/apps"
     d.mkdir(parents=True)
-    shutil.copy2(ROOT / "assets/snagpak.svg", d / "snagpak.svg")
+    shutil.copy2(ROOT / "assets/one4all.svg", d / "one4all.svg")
     d = root / "usr/share/metainfo"
     d.mkdir(parents=True)
-    # .deb installs snagpak.desktop, so point <launchable> at that desktop file.
-    meta = (ROOT / "packaging/io.github.jpalmercht_create.SnagPak.metainfo.xml").read_text()
-    meta = meta.replace('<launchable type="desktop-id">io.github.jpalmercht_create.SnagPak.desktop</launchable>',
-                        '<launchable type="desktop-id">snagpak.desktop</launchable>')
-    (d / "io.github.jpalmercht_create.SnagPak.metainfo.xml").write_text(meta)
-    doc = root / "usr/share/doc/snagpak"
+    # .deb installs one4all.desktop, so point <launchable> at that desktop file.
+    meta = (ROOT / "packaging/io.github.ltang89.One4All.metainfo.xml").read_text()
+    meta = meta.replace('<launchable type="desktop-id">io.github.ltang89.One4All.desktop</launchable>',
+                        '<launchable type="desktop-id">one4all.desktop</launchable>')
+    (d / "io.github.ltang89.One4All.metainfo.xml").write_text(meta)
+    doc = root / "usr/share/doc/one4all"
     doc.mkdir(parents=True)
     with gzip.GzipFile(doc / "changelog.gz", "wb", mtime=0) as gz:
         gz.write((ROOT / "CHANGELOG.md").read_bytes())
@@ -100,17 +103,17 @@ def build_deb(ver: str, out: Path) -> Path:
 
     installed_kb = sum(f.stat().st_size for f in root.rglob("*") if f.is_file()
                        and "DEBIAN" not in f.parts) // 1024
-    control = f"""Package: snagpak
+    control = f"""Package: one4all
 Version: {ver}
 Section: graphics
 Priority: optional
 Architecture: all
-Depends: python3 (>= 3.10), python3-pyqt6, python3-pil
+Depends: python3 (>= 3.10), python3-pil
 Recommends: xdg-desktop-portal, gnome-screenshot | grim
 Installed-Size: {installed_kb}
-Maintainer: Joseph Palmer
+Maintainer: Lawrence Tang
 Description: Capture, annotate and organize screenshots on Linux
- SnagPak is an open-source screen capture tool with a full annotation
+ One4All is an open-source screen capture tool with a full annotation
  editor and a built-in capture library, for Wayland and X11 desktops.
  Press Print Screen, drag a box and release to capture a region, then add
  arrows, shapes, callouts, steps, text, freehand drawing, highlights, blur,
@@ -124,7 +127,7 @@ Description: Capture, annotate and organize screenshots on Linux
     for p in root.rglob("*"):
         if p.is_dir():
             p.chmod(0o755)
-    deb = out / f"snagpak_{ver}_all.deb"
+    deb = out / f"one4all_{ver}_all.deb"
     subprocess.run(["dpkg-deb", "--root-owner-group", "-Zxz", "--build", str(root), str(deb)],
                    check=True, stdout=subprocess.DEVNULL)
     shutil.rmtree(tmp)
@@ -132,18 +135,18 @@ Description: Capture, annotate and organize screenshots on Linux
 
 
 def build_tarball(ver: str, out: Path) -> Path:
-    tar_path = out / f"snagpak-{ver}-linux.tar.gz"
-    stage = Path(tempfile.mkdtemp(prefix="snagpak-tar-"))
-    shutil.copytree(ROOT, stage / "snagpak", ignore=ignore)
+    tar_path = out / f"one4all-{ver}-linux.tar.gz"
+    stage = Path(tempfile.mkdtemp(prefix="one4all-tar-"))
+    shutil.copytree(ROOT, stage / "one4all", ignore=ignore)
     with tarfile.open(tar_path, "w:gz") as tf:
-        tf.add(stage / "snagpak", arcname="snagpak")
+        tf.add(stage / "one4all", arcname="one4all")
     shutil.rmtree(stage)
     return tar_path
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default="/workspace/snagpak-release")
+    ap.add_argument("--out", default="/workspace/one4all-release")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

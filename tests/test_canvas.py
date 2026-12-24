@@ -1,11 +1,11 @@
-from snagpak.qt import QPoint, QPointF, QRect, QRectF, Qt
-from snagpak.qt import QColor
-from snagpak.qt import QTest
+from one4all.qt import QPoint, QPointF, QRect, QRectF, Qt
+from one4all.qt import QColor
+from one4all.qt import QTest
 
 from conftest import make_image
-from snagpak import effects
-from snagpak.canvas import CanvasScene, CanvasView
-from snagpak.items import KINDS, item_from_dict
+from one4all import effects
+from one4all.canvas import CanvasScene, CanvasView
+from one4all.items import KINDS, item_from_dict
 
 
 def px(img, x, y):
@@ -35,8 +35,8 @@ def test_add_move_undo_redo(scene):
 
 
 def drag(qapp, view, a, b):
-    from snagpak.qt import QEvent, QPointF
-    from snagpak.qt import QMouseEvent
+    from one4all.qt import QEvent, QPointF
+    from one4all.qt import QMouseEvent
     vp = view.viewport()
     L, N = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
     mods = Qt.KeyboardModifier.NoModifier
@@ -127,8 +127,8 @@ def test_crop_overlay_apply_and_undo(scene):
 
 
 def test_crop_escape_cancels(scene):
-    from snagpak.qt import QKeyEvent
-    from snagpak.qt import QEvent
+    from one4all.qt import QKeyEvent
+    from one4all.qt import QEvent
     scene.set_tool("crop")
     scene.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier))
     assert scene.tool == "select" and scene.base_image.width() == 200
@@ -167,7 +167,7 @@ def test_canvas_handle_real_mouse_drag(qapp, scene):
 
 
 def test_canvas_size_dialog_api(qapp, scene):
-    from snagpak.editor import CanvasSizeDialog
+    from one4all.editor import CanvasSizeDialog
     scene.resize_canvas(400, 200, anchor=(0, 0), fill=QColor("black"))
     assert scene.base_image.size().width() == 400
     assert px(scene.base_image, 399, 199) == QColor("black")
@@ -259,8 +259,8 @@ def test_item_resize_handle(scene):
 
 
 def test_export_formats(scene, tmp_path):
-    from snagpak.editor import export_image
-    from snagpak.qt import QImage
+    from one4all.editor import export_image
+    from one4all.qt import QImage
     img = scene.render_composite()
     for ext in ("png", "jpg", "webp"):
         p = tmp_path / f"out.{ext}"

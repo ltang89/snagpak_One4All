@@ -1,11 +1,11 @@
-"""Native Windows global hotkey registration and DPI awareness (Windows 8.1/10/11)."""
+"""Native Windows global hotkey registration and DPI awareness (Windows 10/11)."""
 from __future__ import annotations
 
 import ctypes
 import sys
 from typing import Any
 
-from .qt import QAbstractNativeEventFilter, QApplication, QObject, pyqtSignal
+from .qt import QAbstractNativeEventFilter, QApplication, QObject, Signal
 
 WM_HOTKEY = 0x0312
 
@@ -122,10 +122,20 @@ class _WinHotkeyEventFilter(QAbstractNativeEventFilter):
         try:
             etype = bytes(eventType)
         except Exception:
-            etype = b""
+            try:
+                etype = bytes(eventType.data())
+            except Exception:
+                etype = b""
         if etype in (b"windows_generic_MSG", b"windows_dispatcher_MSG"):
             try:
-                msg = ctypes.cast(int(message), ctypes.POINTER(_WIN_MSG)).contents
+                addr = int(message)
+            except Exception:
+                try:
+                    addr = int(message.__int__())
+                except Exception:
+                    return False, 0
+            try:
+                msg = ctypes.cast(addr, ctypes.POINTER(_WIN_MSG)).contents
                 if msg.message == WM_HOTKEY and msg.wParam == self._hotkey_id:
                     self._callback()
                     return True, 0
@@ -137,7 +147,7 @@ class _WinHotkeyEventFilter(QAbstractNativeEventFilter):
 class WinHotkeyManager(QObject):
     """Registers a Win32 global hotkey and emits ``triggered`` on WM_HOTKEY."""
 
-    triggered = pyqtSignal()
+    triggered = Signal()
 
     def __init__(self, parent=None, user32: Any = None, hotkey_id: int = 0x5354):
         super().__init__(parent)

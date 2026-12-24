@@ -13,15 +13,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ["SNAGPAK_DATA_DIR"] = tempfile.mkdtemp(prefix="snagpak-library-shot-")
+os.environ["ONE4ALL_DATA_DIR"] = tempfile.mkdtemp(prefix="snagpak-library-shot-")
 
-from PyQt6.QtWidgets import QApplication  # noqa: E402
+from one4all.qt import QApplication  # noqa: E402
 
 app = QApplication(sys.argv)
 from headless_demo import build_library  # noqa: E402
-from snagpak.config import Settings  # noqa: E402
-from snagpak.library import Library  # noqa: E402
-from snagpak.main_window import MainWindow  # noqa: E402
+from one4all.config import Settings  # noqa: E402
+from one4all.library import Library  # noqa: E402
+from one4all.main_window import MainWindow  # noqa: E402
 
 
 def main():

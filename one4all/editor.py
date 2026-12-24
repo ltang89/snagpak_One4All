@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 
-from .qt import qt_exec, event_point, QEvent, QPoint, QRect, QSize, Qt, QTimer, pyqtSignal
+from .qt import qt_exec, event_point, QEvent, QPoint, QRect, QSize, Qt, QTimer, Signal
 from .qt import QAction, QActionGroup, QColor, QIcon, QImage, QKeySequence, QPixmap
 from .qt import (QApplication, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QSlider,
                              QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFontComboBox,
@@ -314,8 +314,8 @@ class CaptureTray(QScrollArea):
     Keeps the QListWidget-style helpers (count/item/visualItemRect) used elsewhere.
     """
 
-    capture_activated = pyqtSignal(int)
-    action_requested = pyqtSignal(str, int)
+    capture_activated = Signal(int)
+    action_requested = Signal(str, int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -607,10 +607,10 @@ class EditorWidget(QWidget):
     """Annotation editor surface with Draw (Float/Flat), Erase, Cut Out (H/V),
     Fill, hover edit popup, simultaneous inline text editing and retained settings."""
 
-    document_saved = pyqtSignal(int)
-    status = pyqtSignal(str)
-    blank_canvas_requested = pyqtSignal(QImage)   # New Blank Canvas -> MainWindow.add_blank_canvas
-    blank_canvas_created = pyqtSignal(int)
+    document_saved = Signal(int)
+    status = Signal(str)
+    blank_canvas_requested = Signal(QImage)   # New Blank Canvas -> MainWindow.add_blank_canvas
+    blank_canvas_created = Signal(int)
 
     def __init__(self, library, settings, parent=None):
         super().__init__(parent)

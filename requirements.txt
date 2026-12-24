@@ -1,2 +1,2 @@
-PyQt6>=6.4
+PySide6-Essentials>=6.4
 Pillow>=9.0

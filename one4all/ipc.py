@@ -1,7 +1,7 @@
 """Single-instance IPC over QLocalServer / QLocalSocket.
 
-When SnagPak is launched (e.g. by the Print Screen binding) while another
-SnagPak is already running, the new process forwards its command to the
+When One4All is launched (e.g. by the Print Screen binding) while another
+One4All is already running, the new process forwards its command to the
 running instance and exits, so captures open inside the existing window.
 """
 from __future__ import annotations
@@ -10,7 +10,7 @@ import json
 import os
 import time
 
-from .qt import QCoreApplication, QObject, QTimer, pyqtSignal
+from .qt import QCoreApplication, QObject, QTimer, Signal
 from .qt import QLocalServer, QLocalSocket
 
 CONNECT_TIMEOUT_MS = 400
@@ -18,7 +18,7 @@ WRITE_TIMEOUT_MS = 1000
 
 
 def default_server_name() -> str:
-    override = os.environ.get("SNAGPAK_IPC_NAME")
+    override = os.environ.get("ONE4ALL_IPC_NAME") or os.environ.get("SNAGPAK_IPC_NAME")
     if override:
         return override
     try:
@@ -31,7 +31,7 @@ def default_server_name() -> str:
         except Exception:
             user = os.environ.get("USERNAME") or "user"
         uid = re.sub(r"[^A-Za-z0-9_.-]", "_", user)
-    return f"snagpak-ipc-{uid}"
+    return f"one4all-ipc-{uid}"
 
 
 def encode_message(capture: str | None = None, delay: int = 0, library: bool = False) -> bytes:
@@ -102,9 +102,9 @@ def _wait_until_written(sock: QLocalSocket, timeout_ms: int) -> bool:
 
 
 class SingleInstanceServer(QObject):
-    """Listens for commands forwarded by later SnagPak launches."""
+    """Listens for commands forwarded by later One4All launches."""
 
-    message_received = pyqtSignal(dict)
+    message_received = Signal(dict)
 
     def __init__(self, name: str | None = None, parent=None):
         super().__init__(parent)

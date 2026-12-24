@@ -1,23 +1,23 @@
-"""Tests for SnagPak v3.1: instant region capture overlay, right-side Library
+"""Tests for One4All v3.1: instant region capture overlay, right-side Library
 sidebar, and Step / Callout font color editing."""
 from __future__ import annotations
 
 import pytest
-from snagpak.qt import QPoint, QRect, Qt
-from snagpak.qt import QColor, QImage, QPainter
-from snagpak.qt import QTest
-from snagpak.qt import QApplication
+from one4all.qt import QPoint, QRect, Qt
+from one4all.qt import QColor, QImage, QPainter
+from one4all.qt import QTest
+from one4all.qt import QApplication
 
-import snagpak
-from snagpak import capture as cap
-from snagpak.canvas import CanvasScene
-from snagpak.config import Settings
-from snagpak.editor import EditorWidget
-from snagpak.hover_box import ColorSwatchButton
-from snagpak.items import CalloutItem, StepItem, item_from_dict
-from snagpak.library import Library
-from snagpak.main_window import MainWindow
-from snagpak.region_overlay import RegionCaptureOverlay
+import one4all
+from one4all import capture as cap
+from one4all.canvas import CanvasScene
+from one4all.config import Settings
+from one4all.editor import EditorWidget
+from one4all.hover_box import ColorSwatchButton
+from one4all.items import CalloutItem, StepItem, item_from_dict
+from one4all.library import Library
+from one4all.main_window import MainWindow
+from one4all.region_overlay import RegionCaptureOverlay
 
 
 @pytest.fixture(scope="session")
@@ -46,7 +46,7 @@ def overlay(img=None) -> RegionCaptureOverlay:
 
 
 def test_version_is_3_1_0():
-    assert snagpak.__version__ in ("3.1.0", "3.2.0", "3.3.0", "3.4.0", "3.4.1", "3.4.2", "3.4.4", "3.4.5", "3.4.6", "3.4.7", "3.4.8", "4.0.0")
+    assert one4all.__version__ in ("3.1.0", "3.2.0", "3.3.0", "3.4.0", "3.4.1", "3.4.2", "3.4.4", "3.4.5", "3.4.6", "3.4.7", "3.4.8", "4.0.0")
 
 
 # ============================================================ 1. Region overlay
@@ -162,10 +162,10 @@ def test_region_capture_opens_overlay_and_delivers_on_release(qapp, data_dir, mo
     w.resize(1400, 900)
     w.show()
     qapp.processEvents()
-    from snagpak.region_overlay import virtual_desktop_geometry
+    from one4all.region_overlay import virtual_desktop_geometry
     vg = virtual_desktop_geometry()
     full = desktop_image(vg.width(), vg.height())   # 1 frozen pixel per logical pixel
-    monkeypatch.setattr("snagpak.main_window.grab_fullscreen_silent", lambda eng: (QImage(full), "portal"))
+    monkeypatch.setattr("one4all.main_window.grab_fullscreen_silent", lambda eng: (QImage(full), "portal"))
     interactive_calls = []
     monkeypatch.setattr(w.engine, "capture", lambda mode: interactive_calls.append(mode))
     before = len(lib.recent(100))
@@ -194,7 +194,7 @@ def test_region_capture_opens_overlay_and_delivers_on_release(qapp, data_dir, mo
     assert len(lib.recent(100)) == before + 1 and w.isVisible()
 
     # If no silent grab succeeds, fall back to the interactive engine capture
-    monkeypatch.setattr("snagpak.main_window.grab_fullscreen_silent", lambda eng: (None, None))
+    monkeypatch.setattr("one4all.main_window.grab_fullscreen_silent", lambda eng: (None, None))
     monkeypatch.setattr(w.engine, "capture", lambda mode: interactive_calls.append(mode) or QImage(full))
     w._do_capture("region", "editor", False)
     assert interactive_calls == ["region"]

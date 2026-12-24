@@ -9,7 +9,7 @@ import uuid
 import random
 
 from .qt import (qt_exec, QBuffer, QByteArray, QEvent, QIODevice, QMimeData, QObject, QPointF, QRect,
-                          QRectF, Qt, QTimer, pyqtSignal)
+                          QRectF, Qt, QTimer, Signal)
 from .qt import (QBrush, QColor, QImage, QKeySequence, QPainter, QPainterPath, QPen,
                          QPixmap, QUndoCommand, QUndoStack)
 from .qt import (QApplication, QGraphicsItem, QGraphicsPixmapItem, QGraphicsRectItem,
@@ -488,15 +488,15 @@ def _erase_segment(img: QImage, a: QPointF, b: QPointF, shape: str, size: float,
 
 # ---------------------------------------------------------------- scene
 class CanvasScene(QGraphicsScene):
-    document_changed = pyqtSignal()
-    defaults_changed = pyqtSignal(dict)
-    tool_changed = pyqtSignal(str)
-    text_edit_requested = pyqtSignal(str)
-    item_created = pyqtSignal(str)
-    item_activated = pyqtSignal(str)     # v3.3: floating item clicked / newly drawn -> pin edit box
-    deselect_requested = pyqtSignal()    # v3.3: first click on empty canvas while something is selected
-    item_hovered = pyqtSignal(object)         # AnnotationItem | None
-    status_message = pyqtSignal(str)
+    document_changed = Signal()
+    defaults_changed = Signal(dict)
+    tool_changed = Signal(str)
+    text_edit_requested = Signal(str)
+    item_created = Signal(str)
+    item_activated = Signal(str)     # v3.3: floating item clicked / newly drawn -> pin edit box
+    deselect_requested = Signal()    # v3.3: first click on empty canvas while something is selected
+    item_hovered = Signal(object)         # AnnotationItem | None
+    status_message = Signal(str)
 
     def __init__(self, image: QImage, defaults: dict | None = None, parent=None):
         super().__init__(parent)
@@ -775,7 +775,7 @@ class CanvasScene(QGraphicsScene):
         return img, bounds
 
     def copy_selected_items_to_clipboard(self) -> bool:
-        """Copy only the selected floating element(s) (transparent PNG + SnagPak item data)."""
+        """Copy only the selected floating element(s) (transparent PNG + One4All item data)."""
         sel = self.selected_annotations()
         if not sel:
             return False
@@ -1733,7 +1733,7 @@ def _app_click_dispatcher():
 
 
 class CanvasView(QGraphicsView):
-    zoom_changed = pyqtSignal(float)
+    zoom_changed = Signal(float)
 
     def __init__(self, scene: CanvasScene | None = None, parent=None):
         super().__init__(parent)

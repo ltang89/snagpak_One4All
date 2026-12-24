@@ -12,6 +12,7 @@ from collections import deque
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 from .qt import QPoint, QPointF, QRect, Qt
 from .qt import QColor, QImage, QPainter, QPainterPath, QPolygonF
+from .qt import qimage_bits_bytes
 
 FMT = QImage.Format.Format_ARGB32_Premultiplied
 
@@ -32,9 +33,7 @@ def qimage_to_pil(img: QImage) -> Image.Image:
     """Convert QImage to an un-premultiplied RGBA Pillow Image."""
     rgba = img.convertToFormat(QImage.Format.Format_RGBA8888)
     w, h = rgba.width(), rgba.height()
-    ptr = rgba.constBits()
-    ptr.setsize(rgba.sizeInBytes())
-    return Image.frombytes("RGBA", (w, h), bytes(ptr), "raw", "RGBA", rgba.bytesPerLine(), 1)
+    return Image.frombytes("RGBA", (w, h), qimage_bits_bytes(rgba), "raw", "RGBA", rgba.bytesPerLine(), 1)
 
 
 def pil_to_qimage(pil_img: Image.Image) -> QImage:
