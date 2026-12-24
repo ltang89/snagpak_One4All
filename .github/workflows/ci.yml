@@ -59,4 +59,17 @@ jobs:
           QT_QPA_PLATFORM: offscreen
           # Qt's offscreen plugin on Windows finds no fonts unless the font dir is set.
           QT_QPA_FONTDIR: C:\Windows\Fonts
-        run: python -m pytest -q --no-header -p no:cacheprovider tests
+          PYTHONFAULTHANDLER: "1"
+          # Let pytest shut down normally so faulthandler can report a real teardown crash.
+          ONE4ALL_PYTEST_HARD_EXIT: "0"
+        run: python -X faulthandler -m pytest -q --no-header -p no:cacheprovider tests
+
+      - name: Clean quit offscreen app
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QPA_FONTDIR: C:\Windows\Fonts
+          ONE4ALL_NO_IPC: "1"
+          ONE4ALL_DATA_DIR: ${{ runner.temp }}\one4all-clean-quit
+          PYTHONFAULTHANDLER: "1"
+        run: python -X faulthandler scripts/windows_clean_quit.py
+

@@ -68,14 +68,9 @@ def pytest_sessionfinish(session, exitstatus):
 def pytest_unconfigure(config):
     _sys.stdout.flush()
     _sys.stderr.flush()
-    code = _SESSION_EXIT_STATUS["code"]
-    if sys.platform == "win32":
-        try:
-            import ctypes
-            ctypes.windll.kernel32.ExitProcess(code)
-        except Exception:
-            pass
-    os._exit(code)
+    if os.environ.get("ONE4ALL_PYTEST_HARD_EXIT", "1") == "0":
+        return
+    os._exit(_SESSION_EXIT_STATUS["code"])
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -103,13 +98,6 @@ def pytest_runtest_teardown(item, nextitem):
             pass
         _sys.stdout.flush()
         _sys.stderr.flush()
-        code = 1 if item.session.testsfailed else 0
-        # PySide6 on Windows can access-violate while the process is exiting even
-        # after every test has passed. ExitProcess skips Qt/Python teardown.
-        if sys.platform == "win32":
-            try:
-                import ctypes
-                ctypes.windll.kernel32.ExitProcess(code)
-            except Exception:
-                pass
-        os._exit(code)
+        if os.environ.get("ONE4ALL_PYTEST_HARD_EXIT", "1") == "0":
+            return
+        os._exit(1 if item.session.testsfailed else 0)
