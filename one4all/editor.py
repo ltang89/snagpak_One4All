@@ -2114,8 +2114,11 @@ class EditorWidget(QWidget):
         if sc is None:
             return
         try:
-            sel = sc.selected_annotations()
-        except RuntimeError:
+            getter = getattr(sc, "selected_annotations", None)
+            if getter is None:
+                return
+            sel = getter()
+        except (RuntimeError, AttributeError):
             return
         if len(sel) == 1:
             self._sync_bar_from_item(sel[0])
@@ -2286,7 +2289,8 @@ class EditorWidget(QWidget):
                                                      self.act_flatten_all, self.act_reset_steps]:
             a.setEnabled(has)
         self.effects_button.setEnabled(has)
-        sel = bool(has and sc.selected_annotations())
+        getter = getattr(sc, "selected_annotations", None) if has else None
+        sel = bool(getter()) if getter is not None else False
         for a in (self.act_flatten_sel, self.act_raise, self.act_lower, self.act_delete):
             a.setEnabled(sel)
         self.act_undo.setEnabled(has and sc.undo_stack.canUndo())

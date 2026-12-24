@@ -14,9 +14,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("ONE4ALL_NO_IPC", "1")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from one4all.canvas import copy_image_to_clipboard
 from one4all.library import Library
 from one4all.main_window import MainWindow
-from one4all.qt import QApplication, QTimer
+from one4all.qt import QApplication, QColor, QImage, QTimer
 
 
 def main() -> int:
@@ -24,6 +25,9 @@ def main() -> int:
     lib = Library()
     window = MainWindow(library=lib)
     window.show()
+    img = QImage(16, 12, QImage.Format.Format_ARGB32)
+    img.fill(QColor("#3366cc"))
+    copy_image_to_clipboard(img)
 
     def _quit() -> None:
         window.close()
@@ -32,6 +36,8 @@ def main() -> int:
     QTimer.singleShot(400, _quit)
     rc = app.exec()
     lib.close()
+    from one4all.canvas import release_python_owned_clipboard
+    release_python_owned_clipboard()
     return int(rc)
 
 

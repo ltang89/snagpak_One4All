@@ -334,8 +334,9 @@ class HoverEditPopup(QFrame):
         if sc is None:
             return None
         try:
-            sel = sc.selected_annotations()
-        except RuntimeError:
+            getter = getattr(sc, "selected_annotations", None)
+            sel = getter() if getter is not None else []
+        except (RuntimeError, AttributeError):
             return None
         return sel[0].uid if len(sel) == 1 else (sel[0].uid if sel else None)
 

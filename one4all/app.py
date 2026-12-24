@@ -32,6 +32,8 @@ def main(argv=None) -> int:
             pass
     enable_high_dpi_scaling()
     app = QApplication.instance() or QApplication([sys.argv[0], *qt_args])
+    from .canvas import arm_clipboard_shutdown_release, release_python_owned_clipboard
+    arm_clipboard_shutdown_release()
     app.setApplicationName("one4all")
     app.setApplicationDisplayName(APP_NAME)
     from .icons import app_icon
@@ -98,4 +100,6 @@ def main(argv=None) -> int:
         w.show()
         if args.library:
             w.show_library()
-    return qt_exec(app)
+    rc = qt_exec(app)
+    release_python_owned_clipboard()
+    return rc
