@@ -11,8 +11,10 @@ from pathlib import Path
 
 import pytest
 
-from elearn.export import export_cmi5, export_scorm12, export_scorm2004, export_web
+import elearn_support  # noqa: F401
 from cmi5_lms import Cmi5Lms
+from elearn.export import export_cmi5, export_scorm12, export_scorm2004, export_web
+from elearn_support import DEMO_COURSE
 
 VENDOR = Path(__file__).resolve().parent / "vendor"
 HARNESS = Path(__file__).resolve().parent / "harness_scorm.html"
@@ -125,9 +127,9 @@ def _run_axe(page) -> list[dict]:
     ]
 
 
-def test_web_player_keyboard_sim_and_axe(tmp_path, demo_course_dir, browser):
+def test_web_player_keyboard_sim_and_axe(tmp_path, browser):
     ARTIFACTS.mkdir(parents=True, exist_ok=True)
-    package = _unzip(Path(export_web(demo_course_dir, tmp_path / "web.zip")), tmp_path / "web")
+    package = _unzip(Path(export_web(DEMO_COURSE, tmp_path / "web.zip")), tmp_path / "web")
     site = StaticSite(package).start()
     page = browser.new_page(viewport={"width": 1280, "height": 800})
     try:
@@ -183,9 +185,9 @@ def test_web_player_keyboard_sim_and_axe(tmp_path, demo_course_dir, browser):
         site.stop()
 
 
-def _serve_scorm(tmp_path, demo_course_dir, version: str) -> tuple[StaticSite, Path]:
+def _serve_scorm(tmp_path, version: str) -> tuple[StaticSite, Path]:
     exporter = export_scorm12 if version == "12" else export_scorm2004
-    package = _unzip(Path(exporter(demo_course_dir, tmp_path / f"scorm{version}.zip")), tmp_path / f"scorm{version}")
+    package = _unzip(Path(exporter(DEMO_COURSE, tmp_path / f"scorm{version}.zip")), tmp_path / f"scorm{version}")
     vendor = package / "vendor"
     vendor.mkdir()
     shutil.copy2(VENDOR / "scorm12.min.js", vendor / "scorm12.js")
@@ -219,8 +221,8 @@ def _assert_scorm_progress(page, version: str) -> None:
 
 
 @pytest.mark.parametrize("version", ["12", "2004"])
-def test_scorm_packages_in_scorm_again_harness(tmp_path, demo_course_dir, browser, version):
-    site, _package = _serve_scorm(tmp_path, demo_course_dir, version)
+def test_scorm_packages_in_scorm_again_harness(tmp_path, browser, version):
+    site, _package = _serve_scorm(tmp_path, version)
     page = browser.new_page(viewport={"width": 1280, "height": 800})
     try:
         page.goto(site.base + f"/harness.html?v={version}")
@@ -238,8 +240,8 @@ def test_scorm_packages_in_scorm_again_harness(tmp_path, demo_course_dir, browse
         site.stop()
 
 
-def test_cmi5_launch_and_step_statements(tmp_path, demo_course_dir, browser):
-    package = _unzip(Path(export_cmi5(demo_course_dir, tmp_path / "cmi5.zip")), tmp_path / "cmi5")
+def test_cmi5_launch_and_step_statements(tmp_path, browser):
+    package = _unzip(Path(export_cmi5(DEMO_COURSE, tmp_path / "cmi5.zip")), tmp_path / "cmi5")
     lms = Cmi5Lms(package).start()
     page = browser.new_page(viewport={"width": 1280, "height": 800})
     try:

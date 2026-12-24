@@ -6,9 +6,11 @@ from pathlib import Path
 
 from PIL import Image
 
+import elearn_support  # noqa: F401
 from elearn.masks import apply_masks
-from elearn.model import effective_masks, load_course, replace_step_screenshot, splice_steps
+from elearn.model import effective_masks, replace_step_screenshot, splice_steps
 from elearn.model import Rect, SimStep
+from elearn_support import DEMO_COURSE, load_demo
 
 
 def _region_variance(image: Image.Image, box: tuple[int, int, int, int]) -> float:
@@ -18,8 +20,8 @@ def _region_variance(image: Image.Image, box: tuple[int, int, int, int]) -> floa
     return sum((p - mean) ** 2 for p in pixels) / len(pixels)
 
 
-def test_blur_and_pixelate_change_masked_pixels(demo_course_dir):
-    src = demo_course_dir / "media" / "step5.png"
+def test_blur_and_pixelate_change_masked_pixels():
+    src = DEMO_COURSE / "media" / "step5.png"
     image = Image.open(src)
     original = image.copy()
     blurred = apply_masks(original, [{"x": 620, "y": 78, "w": 300, "h": 36, "style": "blur"}])
@@ -32,7 +34,8 @@ def test_blur_and_pixelate_change_masked_pixels(demo_course_dir):
     assert blurred.getpixel((5, 5)) == original.convert("RGBA").getpixel((5, 5))
 
 
-def test_sim_level_mask_covers_range_until_opt_out(demo_course):
+def test_sim_level_mask_covers_range_until_opt_out():
+    demo_course = load_demo()
     sim = demo_course.find_sim("sim-create-order")
     for step in sim.steps[:-1]:
         masks = effective_masks(sim, step)
@@ -41,7 +44,8 @@ def test_sim_level_mask_covers_range_until_opt_out(demo_course):
     assert not any(mask.x == 620 and mask.style == "blur" for mask in last)
 
 
-def test_replace_and_splice_keep_sim_masks(demo_course):
+def test_replace_and_splice_keep_sim_masks():
+    demo_course = load_demo()
     sim = demo_course.find_sim("sim-create-order")
     replace_step_screenshot(demo_course, "step-new", "media/step2-replaced.png")
     splice_steps(

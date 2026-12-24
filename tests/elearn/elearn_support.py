@@ -1,11 +1,13 @@
-"""Shared fixtures for Qt-free elearn tests."""
+"""Shared paths and loaders for elearn tests.
+
+This file is intentionally not named conftest.py so it cannot shadow
+tests/conftest.py when the full suite does `from conftest import make_image`.
+"""
 
 from __future__ import annotations
 
 import sys
 from pathlib import Path
-
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -15,17 +17,11 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 DEMO_COURSE = ROOT / "elearn" / "examples" / "demo_course"
-SCHEMA_DIR = Path(__file__).resolve().parent / "schemas"
-VENDOR_DIR = Path(__file__).resolve().parent / "vendor"
+SCHEMA_DIR = HERE / "schemas"
+VENDOR_DIR = HERE / "vendor"
 
 
-@pytest.fixture(scope="session")
-def demo_course_dir() -> Path:
-    return DEMO_COURSE
-
-
-@pytest.fixture
-def demo_course():
+def load_demo():
     from elearn.model import load_course
 
     return load_course(DEMO_COURSE)

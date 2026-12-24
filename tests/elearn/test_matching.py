@@ -1,3 +1,4 @@
+import elearn_support  # noqa: F401
 from elearn.matching import answer_matches, normalize_answer, score_quiz
 
 

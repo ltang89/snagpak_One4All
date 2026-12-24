@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+import elearn_support  # noqa: F401
 from elearn.model import (
     CourseValidationError,
     SimStep,
@@ -18,9 +19,11 @@ from elearn.model import (
     validate_course,
 )
 from elearn.model import Rect
+from elearn_support import DEMO_COURSE, load_demo
 
 
-def test_demo_course_loads_and_validates(demo_course):
+def test_demo_course_loads_and_validates():
+    demo_course = load_demo()
     assert demo_course.title == "Acme Orders Basics"
     assert demo_course.schema_version == 1
     assert validate_course(demo_course) == []
@@ -34,16 +37,18 @@ def test_demo_course_loads_and_validates(demo_course):
     assert any(step.masks for step in sim.steps)
 
 
-def test_round_trip(tmp_path, demo_course_dir, demo_course):
+def test_round_trip(tmp_path):
+    demo_course = load_demo()
     dest = tmp_path / "course.json"
     save_course(demo_course, dest)
     loaded = load_course(dest)
     assert loaded.to_dict() == demo_course.to_dict()
-    raw = json.loads((demo_course_dir / "course.json").read_text(encoding="utf-8"))
+    raw = json.loads((DEMO_COURSE / "course.json").read_text(encoding="utf-8"))
     assert raw["schema_version"] == 1
 
 
-def test_text_block_has_no_character_limit(demo_course):
+def test_text_block_has_no_character_limit():
+    demo_course = load_demo()
     html = demo_course.lessons[0].blocks[0].html
     long_html = html + ("<p>" + ("word " * 5000) + "</p>")
     demo_course.lessons[0].blocks[0].html = long_html
@@ -58,7 +63,8 @@ def test_validation_rejects_bad_schema(tmp_path):
         load_course(path)
 
 
-def test_replace_screenshot_keeps_hotspot_caption_and_masks(demo_course):
+def test_replace_screenshot_keeps_hotspot_caption_and_masks():
+    demo_course = load_demo()
     sim = demo_course.find_sim("sim-create-order")
     step = sim.steps[4]
     hotspot = step.hotspot.to_dict()
@@ -74,7 +80,8 @@ def test_replace_screenshot_keeps_hotspot_caption_and_masks(demo_course):
     assert effective_masks(sim, step)
 
 
-def test_splice_steps_keeps_sim_level_mask_range(demo_course):
+def test_splice_steps_keeps_sim_level_mask_range():
+    demo_course = load_demo()
     sim = demo_course.find_sim("sim-create-order")
     original_ids = [step.id for step in sim.steps]
     incoming = [
@@ -101,7 +108,8 @@ def test_splice_steps_keeps_sim_level_mask_range(demo_course):
     assert original_ids[-1] not in covered or sim.steps[-1].opt_out_masks
 
 
-def test_step_can_opt_out_of_sim_mask(demo_course):
+def test_step_can_opt_out_of_sim_mask():
+    demo_course = load_demo()
     sim = demo_course.find_sim("sim-create-order")
     last = sim.steps[-1]
     assert "mask-account" in last.opt_out_masks
