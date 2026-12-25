@@ -34,7 +34,7 @@ class PynputHooks:
         self._pressed: set[str] = set()
 
     def start(self) -> None:
-        from pynput import keyboard, mouse
+        mouse, keyboard = _import_pynput()
 
         def on_click(x, y, button, pressed):
             if not pressed:
@@ -92,13 +92,18 @@ class PynputHooks:
                     log.exception("Recorder error handler failed")
 
 
-def _normalize_pynput_key(key, pressed: set[str]) -> tuple[str, str | None, tuple[str, ...]]:
-    from pynput.keyboard import Key, KeyCode
+def _import_pynput():
+    from pynput import keyboard, mouse
 
+    return mouse, keyboard
+
+
+def _normalize_pynput_key(key, pressed: set[str]) -> tuple[str, str | None, tuple[str, ...]]:
     modifiers = tuple(sorted(pressed))
-    if isinstance(key, KeyCode):
-        char = key.char
-        vk = key.vk
+    char = getattr(key, "char", None)
+    vk = getattr(key, "vk", None)
+    name = getattr(key, "name", None)
+    if name is None and (char is not None or vk is not None or hasattr(key, "char") or hasattr(key, "vk")):
         letter = _letter_from_keycode(char, vk)
         if letter:
             return letter, letter, modifiers
@@ -111,8 +116,8 @@ def _normalize_pynput_key(key, pressed: set[str]) -> tuple[str, str | None, tupl
                 return mapped, mapped, modifiers
             return f"vk{vk}", None, modifiers
         return "unknown", None, modifiers
-    if isinstance(key, Key):
-        name = key.name or str(key)
+    if name:
+        name = name or str(key)
         mapping = {
             "ctrl": "ctrl",
             "ctrl_l": "ctrl",

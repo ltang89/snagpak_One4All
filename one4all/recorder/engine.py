@@ -65,15 +65,17 @@ class RecorderEngine:
     def start(self) -> None:
         live = self._should_start_hooks()
         try:
-            if live:
+            if live and self.hooks is None:
                 support = recording_support()
                 if not support.supported:
                     raise RecorderUnsupported(support.message)
             self.session.start()
             if live:
                 self._ensure_hooks()
-                self.hooks.start()
                 self.hooks_started = True
+                self.hooks.start()
+                if self.session.stopped:
+                    self._release_hooks()
         except Exception:
             self.session.stopped = True
             self.session.paused = False

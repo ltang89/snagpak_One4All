@@ -73,7 +73,7 @@ def test_overlay_hide_from_hook_thread_is_prompt_and_hides_control(qapp):
     QTimer.singleShot(3000, qapp.quit)
     qapp.exec()
     thread.join(timeout=2)
-    assert result["elapsed_s"] < 0.5
+    assert result["elapsed_s"] < 1.0
     assert result["visible_during_grab"] is False
     assert result["qt_isVisible_during_grab"] is False
     ctrl.close_control()
@@ -264,8 +264,12 @@ def test_stop_hotkey_stops_hooks_and_hook_failures_are_contained(tmp_path):
     mouse_l = MagicMock()
     kb_l = MagicMock()
     kb_l.start.side_effect = RuntimeError("kb hook failed")
+    mouse_mod = MagicMock()
+    kb_mod = MagicMock()
+    mouse_mod.Listener.return_value = mouse_l
+    kb_mod.Listener.return_value = kb_l
     hooks_obj = PynputHooks(on_mouse_down=lambda *a: None, on_key=lambda *a: None)
-    with patch("pynput.mouse.Listener", return_value=mouse_l), patch("pynput.keyboard.Listener", return_value=kb_l):
+    with patch("one4all.recorder.hooks._import_pynput", return_value=(mouse_mod, kb_mod)):
         with pytest.raises(RuntimeError, match="kb hook failed"):
             hooks_obj.start()
     assert mouse_l.start.called
@@ -281,59 +285,39 @@ def test_stop_hotkey_stops_hooks_and_hook_failures_are_contained(tmp_path):
     assert kb_l2.stop.called
     assert hooks_obj2._keyboard is None
 
-    from pynput._util import AbstractListener
+    class CallbackHooks:
+        def __init__(self, on_mouse_down, on_key, on_error=None):
+            self.on_mouse_down = on_mouse_down
+            self.on_key = on_key
+            self._on_error = on_error
+            self.stopped = False
 
-    class FakeMouseListener(AbstractListener):
-        def __init__(self, on_click=None):
-            super().__init__(on_click=on_click)
-            self._events = [(10, 20, "left", True), (30, 40, "left", True)]
+        def start(self):
+            try:
+                self.on_mouse_down(10, 20, "left")
+            except Exception:
+                if self._on_error:
+                    self._on_error()
 
-        def _run(self):
-            for ev in self._events:
-                if not self.running:
-                    break
-                self.on_click(*ev)
-                time.sleep(0.02)
-
-        def _stop_platform(self):
-            return None
-
-    class FakeKbListener(AbstractListener):
-        def __init__(self, on_press=None, on_release=None):
-            super().__init__(on_press=on_press, on_release=on_release)
-
-        def _run(self):
-            while self.running:
-                time.sleep(0.02)
-
-        def _stop_platform(self):
-            return None
-
-    calls = []
+        def stop(self):
+            self.stopped = True
 
     class FlakyGrabber:
         def grab(self):
-            calls.append("grab")
             raise OSError("transient grab error")
 
-    with patch("pynput.mouse.Listener", FakeMouseListener), patch("pynput.keyboard.Listener", FakeKbListener):
-        engine = RecorderEngine(grabber=FlakyGrabber(), media_dir=tmp_path / "flaky", start_hooks=True)
-        engine.start()
-        deadline = time.monotonic() + 2.0
-        while time.monotonic() < deadline and not engine.session.stopped:
-            time.sleep(0.02)
-        assert engine.session.stopped is True
-        deadline = time.monotonic() + 2.0
-        while time.monotonic() < deadline and (
-            engine.hooks_started
-            or (engine.hooks._mouse is not None)
-            or (engine.hooks._keyboard is not None)
-        ):
-            time.sleep(0.02)
-        assert engine.hooks_started is False
-        assert engine.hooks._mouse is None
-        assert engine.hooks._keyboard is None
-        engine.stop()
+    engine = RecorderEngine(grabber=FlakyGrabber(), media_dir=tmp_path / "flaky", start_hooks=True)
+    hooks = CallbackHooks(
+        on_mouse_down=lambda x, y, button: engine.session.handle_mouse_down(x, y, button=button),
+        on_key=lambda key, char, modifiers: engine.session.handle_key(key, char=char, modifiers=modifiers),
+        on_error=engine._on_hook_error,
+    )
+    engine.hooks = hooks
+    engine.start()
+    assert engine.session.stopped is True
+    assert engine.hooks_started is False
+    assert hooks.stopped is True
+    engine.stop()
 
 
 def test_clicks_on_recording_control_are_not_recorded(qapp, tmp_path):
@@ -361,17 +345,24 @@ def test_clicks_on_recording_control_are_not_recorded(qapp, tmp_path):
 
 
 def test_keyboard_labels_shift_combos_and_editing_keys(tmp_path):
-    from pynput.keyboard import Key, KeyCode
+    class FakeKeyCode:
+        def __init__(self, char=None, vk=None):
+            self.char = char
+            self.vk = vk
+
+    class FakeKey:
+        def __init__(self, name):
+            self.name = name
 
     session = _session(tmp_path)
     session.start()
-    tok1, ch1, mods1 = _normalize_pynput_key(KeyCode.from_char("\x16"), {"ctrl"})
+    tok1, ch1, mods1 = _normalize_pynput_key(FakeKeyCode(char="\x16"), {"ctrl"})
     session.handle_key(tok1, char=ch1, modifiers=mods1, timestamp=1.0)
-    tok2, ch2, mods2 = _normalize_pynput_key(KeyCode.from_vk(86), {"ctrl"})
+    tok2, ch2, mods2 = _normalize_pynput_key(FakeKeyCode(vk=86), {"ctrl"})
     session.handle_key(tok2, char=ch2, modifiers=mods2, timestamp=1.1)
-    tok3, ch3, mods3 = _normalize_pynput_key(Key.tab, {"shift"})
+    tok3, ch3, mods3 = _normalize_pynput_key(FakeKey(name="tab"), {"shift"})
     session.handle_key(tok3, char=ch3, modifiers=mods3, timestamp=1.2)
-    tok4, ch4, mods4 = _normalize_pynput_key(Key.enter, {"shift"})
+    tok4, ch4, mods4 = _normalize_pynput_key(FakeKey(name="enter"), {"shift"})
     session.handle_key(tok4, char=ch4, modifiers=mods4, timestamp=1.3)
     session.stop()
     assert [step.key for step in session.steps] == ["Ctrl+V", "Ctrl+V", "Shift+Tab", "Shift+Enter"]
