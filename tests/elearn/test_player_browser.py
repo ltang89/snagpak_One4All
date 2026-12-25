@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import tempfile
 import threading
 import zipfile
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -18,7 +20,7 @@ from elearn_support import DEMO_COURSE
 
 VENDOR = Path(__file__).resolve().parent / "vendor"
 HARNESS = Path(__file__).resolve().parent / "harness_scorm.html"
-ARTIFACTS = Path("/opt/cursor/artifacts")
+ARTIFACTS = Path(os.environ.get("ELEARN_ARTIFACT_DIR") or tempfile.gettempdir()) / "elearn-artifacts"
 
 
 def _unzip(zip_path: Path, dest: Path) -> Path:
