@@ -9,7 +9,9 @@ from pathlib import Path
 
 from elearn.model import Rect, SimStep
 from one4all.recorder.coords import GrabGeometry, click_to_image_pixels, hotspot_around
+from one4all.recorder.metadata import write_capture_metadata
 from one4all.recorder.uia import snap_hotspot_to_element
+from one4all.recorder.windowinfo import WindowProbe
 
 PRINTABLE_SKIP = {"enter", "tab", "esc", "escape", "backspace"}
 KEY_STEP_NAMES = {
@@ -39,6 +41,7 @@ class RecordingSession:
     grabber: object
     config: SessionConfig
     overlay: object | None = None
+    probe: object | None = None
     steps: list[SimStep] = field(default_factory=list)
     caption_suggestions: dict[str, str] = field(default_factory=dict)
     paused: bool = False
@@ -46,6 +49,7 @@ class RecordingSession:
     _type_buffer: list[str] = field(default_factory=list)
     _last_click: dict | None = None
     _shot_index: int = 0
+    _last_shot_meta: dict = field(default_factory=dict)
 
     def start(self) -> None:
         self.steps = []
@@ -55,6 +59,7 @@ class RecordingSession:
         self._type_buffer = []
         self._last_click = None
         self._shot_index = 0
+        self._last_shot_meta = {}
         Path(self.config.media_dir).mkdir(parents=True, exist_ok=True)
         self._sync_overlay()
 
@@ -223,6 +228,7 @@ class RecordingSession:
         )
         self.steps.append(step)
         self.caption_suggestions[step.id] = suggestion
+        self._write_sidecar(step)
         self._sync_overlay()
         return step
 
@@ -245,8 +251,36 @@ class RecordingSession:
         name = f"rec-{self._shot_index:03d}.png"
         dest = Path(self.config.media_dir) / name
         shot.save(dest)
+        probe = self.probe if self.probe is not None else WindowProbe()
+        try:
+            snapshot = probe.snapshot()
+        except Exception:
+            snapshot = {}
+        geometry = getattr(shot, "geometry", None)
+        dpi = snapshot.get("dpi_scale")
+        if dpi in (None, ""):
+            dpi = getattr(geometry, "scale", None) or 1.0
+        self._last_shot_meta = {
+            "path": dest,
+            "snapshot": snapshot,
+            "dpi_scale": float(dpi),
+        }
         prefix = self.config.screenshot_prefix.strip("/").replace("\\", "/")
         return f"{prefix}/{name}" if prefix else name
+
+    def _write_sidecar(self, step: SimStep) -> None:
+        meta = self._last_shot_meta
+        path = meta.get("path")
+        if not path:
+            name = Path(step.screenshot).name
+            path = Path(self.config.media_dir) / name
+        write_capture_metadata(
+            path,
+            step_id=step.id,
+            probe_data=meta.get("snapshot") or {},
+            dpi_scale=meta.get("dpi_scale"),
+            masks=step.masks,
+        )
 
     def _sync_overlay(self) -> None:
         if self.overlay is not None and hasattr(self.overlay, "set_step_count"):

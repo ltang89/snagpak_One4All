@@ -139,4 +139,16 @@ def replace_screenshot(
     shot.save(dest)
     ref = f"media/{name}"
     replace_step_screenshot(course, step_id, ref)
+    from one4all.recorder.metadata import write_capture_metadata
+    from one4all.recorder.windowinfo import WindowProbe
+
+    step = course.find_step(step_id)
+    geometry = getattr(shot, "geometry", None)
+    write_capture_metadata(
+        dest,
+        step_id=step_id,
+        probe_data=WindowProbe().snapshot(),
+        dpi_scale=float(getattr(geometry, "scale", None) or 1.0),
+        masks=None if step is None else step.masks,
+    )
     return ref

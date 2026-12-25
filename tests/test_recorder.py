@@ -25,6 +25,7 @@ from elearn.model import (
 )
 from one4all.recorder.coords import GrabGeometry, click_to_image_pixels, hotspot_around
 from one4all.recorder.engine import RecorderEngine, replace_screenshot, splice_recorded_range
+from one4all.recorder.fingerprint import dhash_hex, hamming_distance
 from one4all.recorder.platform import recording_support
 from one4all.recorder.project import write_sim_course
 from one4all.recorder.session import RecordingSession, SessionConfig
@@ -82,11 +83,22 @@ class FakeOverlay:
         self.step_count = count
 
 
-def _session(tmp_path: Path, grabber: FakeGrabber | None = None, overlay=None, **kwargs) -> RecordingSession:
+class FakeProbe:
+    def snapshot(self) -> dict:
+        return {
+            "window_title": "Acme Orders",
+            "process_name": "acme-orders.exe",
+            "window_rect": {"x": 40, "y": 20, "w": 960, "h": 600},
+            "monitor_id": "monitor-1",
+            "dpi_scale": 1.25,
+        }
+
+
+def _session(tmp_path: Path, grabber: FakeGrabber | None = None, overlay=None, probe=None, **kwargs) -> RecordingSession:
     media = tmp_path / "media"
     media.mkdir(parents=True, exist_ok=True)
     config = SessionConfig(media_dir=media, hotspot_w=64, hotspot_h=40, **kwargs)
-    return RecordingSession(grabber or FakeGrabber(), config, overlay=overlay)
+    return RecordingSession(grabber or FakeGrabber(), config, overlay=overlay, probe=probe or FakeProbe())
 
 
 def test_click_becomes_step_with_hotspot_on_click(tmp_path):
@@ -386,3 +398,91 @@ def test_recording_control_hides_for_capture(qapp):
     qapp.processEvents()
     assert control.visible is True
     control.close_control()
+
+
+def _desk_image(clock: str, *, variant: str = "orders") -> Image.Image:
+    from PIL import ImageDraw
+
+    image = Image.new("RGB", (320, 200), "#f4f7fb" if variant == "orders" else "#203040")
+    draw = ImageDraw.Draw(image)
+    if variant == "orders":
+        draw.rectangle((0, 0, 320, 28), fill="#1f3b57")
+        draw.rectangle((0, 28, 80, 200), fill="#e8eef5")
+        draw.rectangle((12, 48, 68, 68), fill="#d2e3fc")
+        draw.text((16, 8), "Acme Orders", fill="white")
+        draw.text((16, 52), "Orders", fill="#1f3b57")
+        draw.text((240, 8), clock, fill="white")
+        draw.rectangle((120, 80, 280, 120), outline="#1a73e8")
+    else:
+        draw.ellipse((40, 40, 180, 160), fill="#f0c040")
+        draw.rectangle((200, 20, 300, 180), fill="#40c0a0")
+        draw.text((210, 30), clock, fill="black")
+    return image
+
+
+def test_dhash_near_identical_clock_change_vs_different_screen():
+    base = _desk_image("12:00")
+    clock_changed = _desk_image("12:01")
+    other = _desk_image("12:00", variant="chart")
+    near = hamming_distance(dhash_hex(base), dhash_hex(clock_changed))
+    far = hamming_distance(dhash_hex(base), dhash_hex(other))
+    assert near <= 8
+    assert far >= 16
+    assert far > near
+
+
+def test_dhash_blanks_mask_rects_before_hashing():
+    clean = _desk_image("12:00")
+    dirty = _desk_image("12:00")
+    from PIL import ImageDraw
+
+    ImageDraw.Draw(dirty).rectangle((230, 0, 319, 27), fill="#ff00aa")
+    unmasked = hamming_distance(dhash_hex(clean), dhash_hex(dirty))
+    masked = hamming_distance(
+        dhash_hex(clean, masks=[{"x": 230, "y": 0, "w": 90, "h": 28}]),
+        dhash_hex(dirty, masks=[{"x": 230, "y": 0, "w": 90, "h": 28}]),
+    )
+    assert masked == 0
+    assert unmasked > masked
+
+
+def test_captured_step_writes_sidecar_metadata(tmp_path):
+    session = _session(tmp_path)
+    session.start()
+    session.handle_mouse_down(40, 50, button="left", timestamp=1.0)
+    session.stop()
+    step = session.steps[0]
+    sidecar = tmp_path / Path(step.screenshot).with_suffix(".json")
+    assert sidecar.is_file()
+    import json
+
+    meta = json.loads(sidecar.read_text(encoding="utf-8"))
+    assert meta["step_id"] == step.id
+    assert meta["window_title"] == "Acme Orders"
+    assert meta["process_name"] == "acme-orders.exe"
+    assert meta["window_rect"] == {"x": 40, "y": 20, "w": 960, "h": 600}
+    assert meta["monitor_id"] == "monitor-1"
+    assert meta["dpi_scale"] == 1.25
+    assert len(meta["dhash"]) == 16
+    course_dir = write_sim_course(
+        tmp_path / "course",
+        session,
+        course_id="acme-meta",
+        title="Acme Orders recorded practice",
+    )
+    copied = course_dir / Path(step.screenshot).with_suffix(".json")
+    assert copied.is_file()
+    course = load_course(course_dir)
+    raw_step = course.find_step(step.id)
+    assert raw_step is not None
+    assert "dhash" not in raw_step.to_dict()
+
+    from elearn.export import export_web
+    import zipfile
+
+    zip_path = tmp_path / "web.zip"
+    export_web(course_dir, zip_path)
+    with zipfile.ZipFile(zip_path) as zf:
+        names = zf.namelist()
+    assert not any(name.endswith(".json") and "rec-" in name for name in names)
+    assert "course.json" in names
