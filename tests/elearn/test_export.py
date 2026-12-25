@@ -34,7 +34,9 @@ def test_web_export_contains_player_and_course(tmp_path):
     assert (extracted / "index.html").is_file()
     assert (extracted / "player.js").is_file()
     assert (extracted / "course-data.js").is_file()
-    assert (extracted / "media" / "step1.png").is_file()
+    assert (extracted / "media" / "banner.png").is_file()
+    assert (extracted / "media" / "masked" / "step-orders.png").is_file()
+    assert not (extracted / "media" / "step1.png").exists()
     html = (extracted / "index.html").read_text(encoding="utf-8")
     assert "cdn." not in html
     assert "http://" not in html

@@ -8,6 +8,9 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
+from elearn.language import is_valid_language, normalize_language
+from elearn.paths import is_safe_media_path
+
 SCHEMA_VERSION = 1
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema" / "course.schema.json"
 
@@ -338,7 +341,7 @@ class Course:
             lessons=[Lesson.from_dict(item) for item in data.get("lessons") or []],
             schema_version=int(data.get("schema_version", SCHEMA_VERSION)),
             description=str(data.get("description") or ""),
-            language=str(data.get("language") or "en"),
+            language=normalize_language(str(data.get("language") or "en")),
             pass_score=float(data.get("pass_score", 80.0)),
         )
 
@@ -387,6 +390,22 @@ def _fallback_validate(data: dict[str, Any]) -> list[str]:
         errors.append(f"unsupported schema_version {data.get('schema_version')}")
     if not data.get("lessons"):
         errors.append("lessons must not be empty")
+    language = data.get("language")
+    if language:
+        normalized = normalize_language(str(language))
+        if not is_valid_language(normalized):
+            errors.append(f"invalid language {language!r}")
+    for lesson in data.get("lessons") or []:
+        for block in lesson.get("blocks") or []:
+            if block.get("type") == "quiz" and not block.get("questions"):
+                errors.append(f"quiz {block.get('id')}: needs at least one question")
+            for key in ("src", "captions", "poster"):
+                if block.get(key) and not is_safe_media_path(str(block.get(key))):
+                    errors.append(f"unsafe media path {block.get(key)!r}")
+            for step in block.get("steps") or []:
+                shot = step.get("screenshot")
+                if shot and not is_safe_media_path(str(shot)):
+                    errors.append(f"unsafe media path {shot!r}")
     return errors
 
 
@@ -402,13 +421,20 @@ def _semantic_errors(course: Course) -> list[str]:
     take("course", course.id)
     if course.schema_version != SCHEMA_VERSION:
         errors.append(f"unsupported schema_version {course.schema_version}")
+    if course.language and not is_valid_language(course.language):
+        errors.append(f"invalid language {course.language!r}")
     for lesson in course.lessons:
         take("lesson", lesson.id)
         for block in lesson.blocks:
             take("block", block.id)
             if block.type not in BLOCK_TYPES:
                 errors.append(f"unknown block type {block.type!r}")
+            for ref in (block.src, block.captions, block.poster):
+                if ref and not is_safe_media_path(ref):
+                    errors.append(f"unsafe media path {ref!r}")
             if block.type == "quiz":
+                if not block.questions:
+                    errors.append(f"quiz {block.id}: needs at least one question")
                 for question in block.questions:
                     take("question", question.id)
                     if question.kind not in ("single", "multi"):
@@ -425,6 +451,8 @@ def _semantic_errors(course: Course) -> list[str]:
                     errors.append(f"sim {block.id}: needs at least one step")
                 for step in block.steps:
                     take("step", step.id)
+                    if step.screenshot and not is_safe_media_path(step.screenshot):
+                        errors.append(f"unsafe media path {step.screenshot!r}")
                     if step.action not in SIM_ACTIONS:
                         errors.append(f"step {step.id}: unknown action {step.action!r}")
                     if step.action == "type" and not step.accepted_answers:
@@ -447,7 +475,12 @@ def _semantic_errors(course: Course) -> list[str]:
                         errors.append(f"sim mask {mask.id}: from_step {mask.from_step!r} is not in this sim")
                     if mask.to_step and mask.to_step not in step_ids:
                         errors.append(f"sim mask {mask.id}: to_step {mask.to_step!r} is not in this sim")
-                    if mask.from_step and mask.to_step:
+                    if (
+                        mask.from_step
+                        and mask.to_step
+                        and mask.from_step in step_ids
+                        and mask.to_step in step_ids
+                    ):
                         start = step_ids.index(mask.from_step)
                         end = step_ids.index(mask.to_step)
                         if start > end:

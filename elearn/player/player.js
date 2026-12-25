@@ -21,10 +21,62 @@
 
   function $(id) { return document.getElementById(id); }
 
+  var ALLOWED_TAGS = {
+    p: 1, br: 1, strong: 1, em: 1, b: 1, i: 1, u: 1, ul: 1, ol: 1, li: 1,
+    h1: 1, h2: 1, h3: 1, h4: 1, h5: 1, h6: 1, blockquote: 1, code: 1, pre: 1,
+    span: 1, div: 1, a: 1, table: 1, thead: 1, tbody: 1, tr: 1, th: 1, td: 1
+  };
+
+  function safeHref(value) {
+    var raw = String(value || "").trim();
+    var lower = raw.toLowerCase();
+    if (!raw || lower.indexOf("javascript:") === 0 || lower.indexOf("data:") === 0 || lower.indexOf("vbscript:") === 0) {
+      return "";
+    }
+    return raw;
+  }
+
+  function sanitizeNode(node, outDoc) {
+    if (node.nodeType === 3) return outDoc.createTextNode(node.textContent || "");
+    if (node.nodeType !== 1) return null;
+    var tag = node.tagName.toLowerCase();
+    if (tag === "script" || tag === "style" || tag === "iframe" || tag === "object" || tag === "embed") {
+      return null;
+    }
+    if (!ALLOWED_TAGS[tag]) {
+      var frag = outDoc.createDocumentFragment();
+      Array.prototype.forEach.call(node.childNodes, function (child) {
+        var cleaned = sanitizeNode(child, outDoc);
+        if (cleaned) frag.appendChild(cleaned);
+      });
+      return frag;
+    }
+    var el = outDoc.createElement(tag);
+    if (tag === "a") {
+      var href = safeHref(node.getAttribute("href"));
+      if (href) el.setAttribute("href", href);
+      if (node.getAttribute("title")) el.setAttribute("title", node.getAttribute("title"));
+    }
+    Array.prototype.forEach.call(node.childNodes, function (child) {
+      var cleaned = sanitizeNode(child, outDoc);
+      if (cleaned) el.appendChild(cleaned);
+    });
+    return el;
+  }
+
+  function sanitizeHtml(html) {
+    var parsed = new DOMParser().parseFromString(String(html || ""), "text/html");
+    var wrap = document.createElement("div");
+    Array.prototype.forEach.call(parsed.body.childNodes, function (child) {
+      var cleaned = sanitizeNode(child, document);
+      if (cleaned) wrap.appendChild(cleaned);
+    });
+    return wrap;
+  }
+
   function stripHtml(html) {
-    var tmp = document.createElement("div");
-    tmp.innerHTML = html || "";
-    return tmp.textContent || tmp.innerText || "";
+    var parsed = new DOMParser().parseFromString(String(html || ""), "text/html");
+    return parsed.body.textContent || "";
   }
 
   function lessonById(id) {
@@ -290,12 +342,14 @@
     wrap.appendChild(hintEl);
 
     function afterImage() {
-      drawMasks(stage, img, effectiveMasks(block, step, runtime.step));
+      if (!course.masks_burned) {
+        drawMasks(stage, img, effectiveMasks(block, step, runtime.step));
+      }
       var hotspot = placeHotspot(stage, img, step, runtime.mode);
       if (runtime.mode === "show") {
         runShowMe(block, runtime, stage, img, hotspot, live);
       } else {
-        bindTryOrTest(block, runtime, step, hotspot, hintEl, live, wrap);
+        bindTryOrTest(block, runtime, step, hotspot, hintEl, live, wrap, stage);
       }
     }
     if (img.complete) afterImage();
@@ -352,7 +406,7 @@
     }, 2200);
   }
 
-  function bindTryOrTest(block, runtime, step, hotspot, hintEl, live, wrap) {
+  function bindTryOrTest(block, runtime, step, hotspot, hintEl, live, wrap, stage) {
     var input = null;
     if (step.action === "type") {
       var form = document.createElement("form");
@@ -395,6 +449,11 @@
       handleAttempt(block, runtime, step, step.action, hintEl, live);
     }
 
+    stage.addEventListener("click", function (event) {
+      if (runtime.mode === "show" || step.action === "type") return;
+      if (event.target === hotspot || hotspot.contains(event.target)) return;
+      handleAttempt(block, runtime, step, "miss", hintEl, live, false);
+    });
     hotspot.addEventListener("click", onHotspot);
     hotspot.addEventListener("dblclick", function (event) {
       if (step.action === "double_click") {
@@ -429,9 +488,10 @@
     if (runtime.mode !== "show" && step.action !== "type") hotspot.focus();
   }
 
-  function handleAttempt(block, runtime, step, response, hintEl, live) {
+  function handleAttempt(block, runtime, step, response, hintEl, live, forceOk) {
     var ok = false;
-    if (step.action === "type") ok = answerMatches(response, step.accepted_answers || []);
+    if (forceOk === false) ok = false;
+    else if (step.action === "type") ok = answerMatches(response, step.accepted_answers || []);
     else if (step.action === "key") ok = !step.key || String(response) === String(step.key) || response === step.action;
     else ok = true;
 
@@ -610,10 +670,13 @@
             durationMs: 0
           });
         });
-        var total = (block.questions || []).length || 1;
+        var total = (block.questions || []).length;
         saved.submitted = true;
-        saved.percent = Math.round(10000 * correct / total) / 100;
-        saved.passed = saved.percent >= (block.pass_score == null ? (course.pass_score || 80) : block.pass_score);
+        saved.percent = total ? Math.round(10000 * correct / total) / 100 : 0;
+        var passScore = block.pass_score == null
+          ? (course.pass_score == null ? 80 : course.pass_score)
+          : block.pass_score;
+        saved.passed = saved.percent >= passScore;
         state.quiz[block.id] = saved;
         maybeComplete();
         showLesson(state.lessonId);
@@ -634,7 +697,7 @@
       var text = document.createElement("section");
       text.className = "block text-block";
       text.setAttribute("data-block", block.id);
-      text.innerHTML = block.html || "";
+      text.appendChild(sanitizeHtml(block.html || ""));
       return text;
     }
     if (block.type === "image") {
@@ -713,6 +776,7 @@
     }
     article.appendChild(nav);
     $("lesson-main").focus();
+    maybeComplete();
   }
 
   function searchableItems() {
@@ -797,6 +861,5 @@
   tracker.init().then(boot).catch(function (err) {
     $("course-title").textContent = "Could not start tracking";
     console.error(err);
-    boot(null);
   });
 })();

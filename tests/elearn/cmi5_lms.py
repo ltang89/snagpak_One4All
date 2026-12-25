@@ -19,6 +19,9 @@ class Cmi5Store:
         self.activity_id = "https://lms.example.test/activity/acme-orders"
         self.publisher_id = "https://one4all.local/courses/acme-orders-demo/au/main"
         self.session_id = "session-acme-orders-1"
+        self.move_on = "CompletedAndPassed"
+        self.mastery_score = 0.8
+        self.auth_headers: list[tuple[str, str, str]] = []
         self.actor = {
             "objectType": "Agent",
             "name": "Practice Learner",
@@ -37,8 +40,8 @@ class Cmi5Store:
                 },
             },
             "launchMode": "Normal",
-            "moveOn": "CompletedAndPassed",
-            "masteryScore": 0.8,
+            "moveOn": self.move_on,
+            **({"masteryScore": self.mastery_score} if self.mastery_score is not None else {}),
         }
 
 
@@ -92,6 +95,7 @@ def make_handler(root: Path, store: Cmi5Store):
 
         def do_GET(self):  # noqa: N802
             parsed = urlparse(self.path)
+            store.auth_headers.append(("GET", self.path, self.headers.get("Authorization") or ""))
             if parsed.path.rstrip("/") == "/xapi/activities/state":
                 query = parse_qs(parsed.query)
                 state_id = query.get("stateId", [""])[0]

@@ -248,16 +248,21 @@ def test_cmi5_launch_and_step_statements(tmp_path, browser):
         page.goto(lms.launch_url())
         page.get_by_role("heading", name="Acme Orders Basics").wait_for()
         _finish_course(page)
-        page.evaluate("() => window.dispatchEvent(new Event('pagehide'))")
         verbs = []
         for _ in range(30):
             verbs = [stmt["verb"]["id"].rsplit("/", 1)[-1] for stmt in lms.store.statements]
-            if verbs and verbs[-1] == "terminated":
+            if "completed" in verbs and ("passed" in verbs or "failed" in verbs):
                 break
             page.wait_for_timeout(100)
         assert verbs[0] == "initialized"
         assert "completed" in verbs
         assert "passed" in verbs or "failed" in verbs
+        page.goto("about:blank")
+        for _ in range(30):
+            verbs = [stmt["verb"]["id"].rsplit("/", 1)[-1] for stmt in lms.store.statements]
+            if verbs and verbs[-1] == "terminated":
+                break
+            page.wait_for_timeout(100)
         assert verbs[-1] == "terminated"
         answered = [stmt for stmt in lms.store.statements if stmt["verb"]["id"].endswith("/answered")]
         assert answered, "expected step-level and quiz interaction statements"

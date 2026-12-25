@@ -24,7 +24,7 @@ def score_quiz(questions: list[dict], responses: dict[str, list[str]]) -> tuple[
     """
     total = len(questions)
     if total == 0:
-        return 0, 0, 100.0
+        return 0, 0, 0.0
     correct = 0
     for question in questions:
         qid = question["id"]

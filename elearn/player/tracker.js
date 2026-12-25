@@ -3,6 +3,7 @@
   "use strict";
 
   var SCORM12_LIMIT = 4096;
+  var SCORM2004_LIMIT = 64000;
 
   function findApi(name) {
     var win = global;
@@ -19,7 +20,33 @@
     return null;
   }
 
-  function compactEncode(state) {
+  function compactQuiz(quiz) {
+    var out = {};
+    Object.keys(quiz || {}).forEach(function (key) {
+      var item = quiz[key] || {};
+      out[key] = {
+        s: item.submitted ? 1 : 0,
+        p: item.percent == null ? "" : item.percent,
+        a: item.answers || {}
+      };
+    });
+    return out;
+  }
+
+  function compactSim(results) {
+    var out = {};
+    Object.keys(results || {}).forEach(function (key) {
+      var item = results[key] || {};
+      out[key] = {
+        f: item.finished ? 1 : 0,
+        p: item.percent == null ? "" : item.percent,
+        m: item.mode || ""
+      };
+    });
+    return out;
+  }
+
+  function compactEncode(state, limit) {
     var payload = {
       v: 1,
       l: state.lessonId || "",
@@ -34,11 +61,29 @@
       n: state.score == null ? "" : state.score
     };
     var text = JSON.stringify(payload);
-    if (text.length <= SCORM12_LIMIT) return text;
-    payload.q = {};
-    payload.r = {};
+    if (limit == null || text.length <= limit) return text;
+    payload.q = compactQuiz(state.quiz);
+    payload.r = compactSim(state.simResults);
     text = JSON.stringify(payload);
-    return text.slice(0, SCORM12_LIMIT);
+    if (text.length <= limit) return text;
+    payload.d = (state.visited || []).length;
+    payload.q = {};
+    Object.keys(state.quiz || {}).forEach(function (key) {
+      payload.q[key] = (state.quiz[key] && state.quiz[key].percent) || 0;
+    });
+    payload.r = {};
+    Object.keys(state.simResults || {}).forEach(function (key) {
+      payload.r[key] = (state.simResults[key] && state.simResults[key].percent) || 0;
+    });
+    text = JSON.stringify(payload);
+    if (text.length <= limit) return text;
+    return JSON.stringify({
+      v: 1,
+      l: state.lessonId || "",
+      c: state.completed ? 1 : 0,
+      p: state.passed ? 1 : 0,
+      n: state.score == null ? "" : state.score
+    });
   }
 
   function compactDecode(text) {
@@ -52,7 +97,7 @@
         simStep: data.s || 0,
         quiz: data.q || {},
         simResults: data.r || {},
-        visited: data.d || [],
+        visited: Array.isArray(data.d) ? data.d : [],
         completed: !!data.c,
         passed: !!data.p,
         score: data.n === "" || data.n == null ? null : Number(data.n)
@@ -90,11 +135,11 @@
   };
   Scorm12Tracker.prototype.save = function (state) {
     if (!this.started) return Promise.resolve();
-    var encoded = compactEncode(state);
+    var encoded = compactEncode(state, SCORM12_LIMIT);
     this.api.LMSSetValue("cmi.suspend_data", encoded);
     this.api.LMSSetValue("cmi.core.lesson_location", state.lessonId || "");
     if (state.score != null) {
-      this.api.LMSSetValue("cmi.core.score.raw", String(Math.round(state.score)));
+      this.api.LMSSetValue("cmi.core.score.raw", String(state.score));
       this.api.LMSSetValue("cmi.core.score.min", "0");
       this.api.LMSSetValue("cmi.core.score.max", "100");
     }
@@ -141,11 +186,11 @@
   };
   Scorm2004Tracker.prototype.save = function (state) {
     if (!this.started) return Promise.resolve();
-    this.api.SetValue("cmi.suspend_data", compactEncode(state));
+    this.api.SetValue("cmi.suspend_data", compactEncode(state, SCORM2004_LIMIT));
     this.api.SetValue("cmi.location", state.lessonId || "");
     if (state.score != null) {
       var scaled = Math.max(0, Math.min(1, Number(state.score) / 100));
-      this.api.SetValue("cmi.score.raw", String(Math.round(state.score)));
+      this.api.SetValue("cmi.score.raw", String(state.score));
       this.api.SetValue("cmi.score.min", "0");
       this.api.SetValue("cmi.score.max", "100");
       this.api.SetValue("cmi.score.scaled", String(scaled));
@@ -301,6 +346,9 @@
     return fetch(self.params.fetch, { method: "POST" })
       .then(function (res) { return res.json(); })
       .then(function (body) {
+        if (!body || body["error-code"] || !body["auth-token"]) {
+          throw new Error("cmi5 fetch failed");
+        }
         self.auth = body["auth-token"];
         return fetch(self._stateUrl("LMS.LaunchData"), { headers: self._headers() });
       })
@@ -333,11 +381,12 @@
 
   Cmi5Tracker.prototype.save = function (state) {
     var self = this;
-    if (!self.initialized || self.terminated) return Promise.resolve();
+    if (!self.initialized) return Promise.resolve();
     return fetch(self._stateUrl("elearn.progress"), {
       method: "PUT",
       headers: self._headers({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ suspend: compactEncode(state) })
+      body: JSON.stringify({ suspend: compactEncode(state) }),
+      keepalive: true
     }).then(function () { return null; });
   };
 
@@ -379,9 +428,13 @@
     if (mode !== "Normal") return self.save(state);
     var duration = isoDuration(Date.now() - self.startedAt);
     var chain = self.save(state);
+    var moveOn = (self.launchData && self.launchData.moveOn) || "CompletedAndPassed";
+    if (moveOn === "NotApplicable") {
+      return chain;
+    }
     if (!self.completedSent) {
+      self.completedSent = true;
       chain = chain.then(function () {
-        self.completedSent = true;
         return self._postStatement(self._statement(
           "http://adlnet.gov/expapi/verbs/completed",
           "completed",
@@ -396,11 +449,12 @@
     var scaled = state.score == null ? null : Number(state.score) / 100;
     var passed = state.passed;
     if (mastery != null && scaled != null) passed = scaled >= Number(mastery);
-    if (passed && !self.passedSent && !self.failedSent) {
+    var sendPassFail = moveOn === "Passed" || moveOn === "CompletedAndPassed" || moveOn === "CompletedOrPassed";
+    if (sendPassFail && passed && !self.passedSent && !self.failedSent) {
+      self.passedSent = true;
       chain = chain.then(function () {
-        self.passedSent = true;
         var result = { success: true, duration: duration };
-        if (scaled != null) result.score = { scaled: scaled, raw: Math.round(state.score), min: 0, max: 100 };
+        if (scaled != null) result.score = { scaled: scaled, raw: state.score, min: 0, max: 100 };
         var context = self._context(true, true);
         if (mastery != null) {
           context.extensions = context.extensions || {};
@@ -412,11 +466,11 @@
           { result: result, context: context }
         ));
       });
-    } else if (!passed && state.score != null && !self.failedSent && !self.passedSent) {
+    } else if (sendPassFail && !passed && state.score != null && !self.failedSent && !self.passedSent) {
+      self.failedSent = true;
       chain = chain.then(function () {
-        self.failedSent = true;
         var result = { success: false, duration: duration };
-        if (scaled != null) result.score = { scaled: scaled, raw: Math.round(state.score), min: 0, max: 100 };
+        if (scaled != null) result.score = { scaled: scaled, raw: state.score, min: 0, max: 100 };
         var context = self._context(true, true);
         if (mastery != null) {
           context.extensions = context.extensions || {};
@@ -435,17 +489,17 @@
   Cmi5Tracker.prototype.finish = function (state) {
     var self = this;
     if (!self.initialized || self.terminated) return Promise.resolve();
-    return self.save(state).then(function () {
-      self.terminated = true;
-      return self._postStatement(self._statement(
-        "http://adlnet.gov/expapi/verbs/terminated",
-        "terminated",
-        {
-          result: { duration: isoDuration(Date.now() - self.startedAt) },
-          context: self._context(true, false)
-        }
-      ), true);
-    }).then(function () {
+    var terminated = self._postStatement(self._statement(
+      "http://adlnet.gov/expapi/verbs/terminated",
+      "terminated",
+      {
+        result: { duration: isoDuration(Date.now() - self.startedAt) },
+        context: self._context(true, false)
+      }
+    ), true);
+    self.terminated = true;
+    self.save(state);
+    return terminated.then(function () {
       var returnURL = self.launchData && self.launchData.returnURL;
       if (returnURL) global.location = returnURL;
     });
@@ -463,6 +517,7 @@
     create: createTracker,
     compactEncode: compactEncode,
     compactDecode: compactDecode,
-    SCORM12_LIMIT: SCORM12_LIMIT
+    SCORM12_LIMIT: SCORM12_LIMIT,
+    SCORM2004_LIMIT: SCORM2004_LIMIT
   };
 })(window);

@@ -9,7 +9,11 @@ import zipfile
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from elearn.model import Course, course_dir_from, load_course
+from elearn.language import normalize_language
+from elearn.masks import apply_masks
+from elearn.model import Course, course_dir_from, effective_masks, load_course
+from elearn.paths import UnsafeMediaPath, confined_dest, confined_resolve
+from elearn.sanitize import sanitize_course_html
 
 PLAYER_DIR = Path(__file__).resolve().parent.parent / "player"
 PLAYER_FILES = ("index.html", "player.css", "player.js", "tracker.js")
@@ -23,51 +27,95 @@ def _as_course(course: Course | str | Path) -> tuple[Course, Path]:
     return loaded, course_dir_from(path)
 
 
+def _safe_step_name(step_id: str) -> str:
+    cleaned = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in step_id)
+    return cleaned or "step"
+
+
+def _copy_file(src_dir: Path, dest_dir: Path, ref: str) -> str:
+    src = confined_resolve(src_dir, ref)
+    dest = confined_dest(dest_dir, ref)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if not src.is_file():
+        raise FileNotFoundError(f"missing media file: {ref}")
+    shutil.copy2(src, dest)
+    return ref.replace("\\", "/")
+
+
 def _copy_media(course: Course, src_dir: Path, dest_dir: Path) -> list[str]:
     copied: list[str] = []
-    refs: set[str] = set()
+    sim_originals: set[str] = set()
+    other_refs: set[str] = set()
     for lesson in course.lessons:
         for block in lesson.blocks:
-            if block.src:
-                refs.add(block.src)
-            if block.captions:
-                refs.add(block.captions)
-            if block.poster:
-                refs.add(block.poster)
-            for step in block.steps:
-                if step.screenshot:
-                    refs.add(step.screenshot)
-    for ref in sorted(refs):
-        src = (src_dir / ref).resolve()
-        dest = dest_dir / ref
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        if src.is_file():
-            shutil.copy2(src, dest)
-            copied.append(ref.replace("\\", "/"))
+            if block.type == "sim":
+                for step in block.steps:
+                    if step.screenshot:
+                        sim_originals.add(step.screenshot)
+            else:
+                if block.src:
+                    other_refs.add(block.src)
+                if block.captions:
+                    other_refs.add(block.captions)
+                if block.poster:
+                    other_refs.add(block.poster)
+    for lesson in course.lessons:
+        for block in lesson.blocks:
+            if block.type != "sim":
+                continue
+            for index, step in enumerate(block.steps):
+                src = confined_resolve(src_dir, step.screenshot)
+                if not src.is_file():
+                    raise FileNotFoundError(f"missing media file: {step.screenshot}")
+                masks = [mask.to_dict() for mask in effective_masks(block, step)]
+                out_ref = f"media/masked/{_safe_step_name(step.id)}.png"
+                dest = confined_dest(dest_dir, out_ref)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                from PIL import Image
+
+                with Image.open(src) as image:
+                    apply_masks(image, masks).save(dest)
+                step.screenshot = out_ref
+                copied.append(out_ref)
+    # Never ship unmasked sim originals. Other media is copied as-is.
+    for ref in sorted(other_refs):
+        copied.append(_copy_file(src_dir, dest_dir, ref))
+    unused_originals = sim_originals - other_refs
+    for ref in unused_originals:
+        leaked = dest_dir / ref
+        if leaked.is_file():
+            leaked.unlink()
+    course_dict = course.to_dict()
+    course_dict["masks_burned"] = True
     return copied
 
 
 def _write_course_data(course: Course, dest_dir: Path) -> None:
-    payload = json.dumps(course.to_dict(), ensure_ascii=False)
+    data = course.to_dict()
+    data["masks_burned"] = True
+    data["language"] = normalize_language(course.language)
+    payload = json.dumps(data, ensure_ascii=False)
     (dest_dir / "course-data.js").write_text(
         "window.COURSE_DATA = " + payload + ";\n",
         encoding="utf-8",
     )
     (dest_dir / "course.json").write_text(
-        json.dumps(course.to_dict(), indent=2, ensure_ascii=False) + "\n",
+        json.dumps(data, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
 
 
 def _stage_player(course: Course, src_dir: Path, dest_dir: Path) -> list[str]:
     dest_dir.mkdir(parents=True, exist_ok=True)
+    course.language = normalize_language(course.language)
+    sanitize_course_html(course)
     files = []
     for name in PLAYER_FILES:
         shutil.copy2(PLAYER_DIR / name, dest_dir / name)
         files.append(name)
+    files.extend(_copy_media(course, src_dir, dest_dir))
     _write_course_data(course, dest_dir)
     files.extend(["course-data.js", "course.json"])
-    files.extend(_copy_media(course, src_dir, dest_dir))
     return files
 
 
@@ -92,7 +140,7 @@ def _file_tags(files: list[str]) -> str:
 
 
 def scorm12_manifest(course: Course, files: list[str]) -> str:
-    mastery = int(round(course.pass_score))
+    mastery = int(course.pass_score)
     ident = "".join(ch if ch.isalnum() else "_" for ch in course.id)
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <manifest identifier="ONE4ALL_{_xml(ident)}" version="1.0"
@@ -173,7 +221,7 @@ def cmi5_course_xml(course: Course) -> str:
     au_iri = f"https://one4all.local/courses/{course.id}/au/main"
     mastery = max(0.0, min(1.0, float(course.pass_score) / 100.0))
     description = course.description or course.title
-    lang = course.language or "en"
+    lang = normalize_language(course.language)
     return f"""<?xml version="1.0" encoding="utf-8"?>
 <courseStructure xmlns="https://w3id.org/xapi/profiles/cmi5/v1/CourseStructure.xsd">
   <course id="{_xml(course_iri)}">
@@ -199,6 +247,7 @@ def cmi5_course_xml(course: Course) -> str:
 
 def _export(course_path: Course | str | Path, out_zip: str | Path, kind: str) -> Path:
     course, src_dir = _as_course(course_path)
+    course.language = normalize_language(course.language)
     with tempfile.TemporaryDirectory() as tmp:
         stage = Path(tmp) / "pkg"
         files = _stage_player(course, src_dir, stage)
