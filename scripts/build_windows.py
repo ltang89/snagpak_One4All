@@ -21,6 +21,9 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = Path(__file__).resolve().parent
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
 ICO_SIZES = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
 
 
@@ -115,7 +118,6 @@ def build_pyinstaller(ver: str, work: Path, ico: Path, ver_file: Path) -> Path:
         "--workpath", str(build_dir),
         "--specpath", str(work),
         "--paths", str(ROOT),
-        "--add-data", f"{ROOT / 'one4all' / 'logo.png'}{os.pathsep}one4all",
         "--hidden-import", "PySide6.QtCore",
         "--hidden-import", "PySide6.QtGui",
         "--hidden-import", "PySide6.QtWidgets",
@@ -127,11 +129,17 @@ def build_pyinstaller(ver: str, work: Path, ico: Path, ver_file: Path) -> Path:
         "--hidden-import", "pynput",
         "--hidden-import", "mss",
         "--hidden-import", "elearn",
+        "--collect-submodules", "elearn",
+        "--collect-submodules", "one4all.recorder",
         "--exclude-module", "PyQt5",
         "--exclude-module", "PyQt6",
         "--exclude-module", "tkinter",
         str(entry),
     ]
+    from pyinstaller_data import add_data_args
+
+    # Insert collected package data before the entry script.
+    cmd[-1:-1] = add_data_args(ROOT)
     print("+", " ".join(cmd), flush=True)
     subprocess.run(cmd, check=True, cwd=str(work))
     bundle = dist_dir / "One4All"

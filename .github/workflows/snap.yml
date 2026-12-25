@@ -46,6 +46,8 @@ jobs:
         run: |
           ls -la *.snap
           unsquashfs -l "${{ steps.build.outputs.snap }}" | grep -E "meta/snap.yaml|meta/gui|bin/one4all-launch|lib/one4all/app.py|PySide6/QtDBus|Qt/plugins/platforms" || true
+          unsquashfs -l "${{ steps.build.outputs.snap }}" | grep -F "lib/one4all/elearn/player/index.html"
+          unsquashfs -l "${{ steps.build.outputs.snap }}" | grep -F "lib/one4all/elearn/schema/course.schema.json"
           unsquashfs -cat "${{ steps.build.outputs.snap }}" meta/snap.yaml
 
       - name: Smoke-test snap (install, --version, imports)
@@ -59,7 +61,7 @@ jobs:
           # "snap run --shell" skips the app launcher bin/one4all-launch (which execs
           # "python3 -m one4all"), so set up the same PYTHONPATH and Qt library path
           # the launcher uses and run the import check with the snap's own python3.
-          snap run --shell one4all -c 'export PYTHONPATH="$SNAP/lib/one4all:$SNAP/lib/python3/site-packages:$SNAP/usr/lib/python3/dist-packages"; export LD_LIBRARY_PATH="$SNAP/lib/python3/site-packages/PySide6/Qt/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; python3 -c "import PySide6.QtDBus, PySide6.QtWidgets, PySide6.QtSvg, PIL, one4all; from one4all.qt import QtDBus; assert QtDBus is not None; print(\"PySide6 (incl. QtDBus, QtSvg) + Pillow + one4all import OK\")"'
+          snap run --shell one4all -c 'export PYTHONPATH="$SNAP/lib/one4all:$SNAP/lib/python3/site-packages:$SNAP/usr/lib/python3/dist-packages"; export LD_LIBRARY_PATH="$SNAP/lib/python3/site-packages/PySide6/Qt/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; python3 -c "import PySide6.QtDBus, PySide6.QtWidgets, PySide6.QtSvg, PIL, one4all, elearn; from one4all.qt import QtDBus; from pathlib import Path; import elearn.export.package as pkg; assert Path(pkg.PLAYER_DIR, \"index.html\").is_file(); assert QtDBus is not None; print(\"PySide6 (incl. QtDBus, QtSvg) + Pillow + one4all + elearn player OK\")"'
 
       - name: Upload snap artifact
         uses: actions/upload-artifact@v4

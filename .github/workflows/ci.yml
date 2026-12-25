@@ -50,7 +50,7 @@ jobs:
 
   test-windows:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -62,7 +62,7 @@ jobs:
       - name: Install Python dependencies (PySide6 for Windows 10/11)
         run: |
           python -m pip install --upgrade pip
-          pip install PySide6-Essentials Pillow pytest jsonschema lxml pynput mss
+          pip install PySide6-Essentials Pillow pytest jsonschema lxml pynput mss pyinstaller
 
       - name: Run tests
         env:
@@ -80,4 +80,33 @@ jobs:
           ONE4ALL_DATA_DIR: ${{ runner.temp }}\one4all-clean-quit
           PYTHONFAULTHANDLER: "1"
         run: python -X faulthandler scripts/windows_clean_quit.py
+
+      - name: Build frozen Windows app
+        shell: pwsh
+        run: |
+          python scripts/build_windows.py --skip-installer --out "$env:GITHUB_WORKSPACE\release-files-windows" --work "$env:RUNNER_TEMP\one4all-win-build"
+
+      - name: Check bundled elearn player and schema
+        shell: pwsh
+        run: |
+          $bundle = "$env:RUNNER_TEMP\one4all-win-build\dist\One4All"
+          foreach ($rel in "_internal\elearn\player\index.html", "_internal\elearn\schema\course.schema.json") {
+            $path = Join-Path $bundle $rel
+            if (-not (Test-Path $path)) { throw "Frozen build is missing $path" }
+            Write-Host "found $path"
+          }
+
+      - name: Smoke-test frozen web export
+        shell: pwsh
+        run: |
+          $exe = "$env:RUNNER_TEMP\one4all-win-build\dist\One4All\One4All.exe"
+          $out = Join-Path $env:RUNNER_TEMP "frozen-demo-web.zip"
+          $extract = Join-Path $env:RUNNER_TEMP "frozen-demo-web"
+          & $exe --export-web "$env:GITHUB_WORKSPACE\elearn\examples\demo_course" $out
+          if ($LASTEXITCODE -ne 0) { throw "One4All.exe --export-web failed with exit code $LASTEXITCODE" }
+          if (-not (Test-Path $out)) { throw "Frozen export did not write $out" }
+          Expand-Archive -Path $out -DestinationPath $extract -Force
+          $index = Get-ChildItem -Path $extract -Recurse -Filter index.html | Select-Object -First 1
+          if (-not $index) { throw "Frozen web export is missing index.html" }
+          Write-Host "frozen export contains $($index.FullName)"
 
