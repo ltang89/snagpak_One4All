@@ -9,7 +9,7 @@ import uuid
 import random
 
 from .qt import (qt_exec, QBuffer, QByteArray, QEvent, QIODevice, QMimeData, QObject, QPointF, QRect,
-                          QRectF, Qt, QTimer, pyqtSignal)
+                          QRectF, Qt, QTimer, Signal)
 from .qt import (QBrush, QColor, QImage, QKeySequence, QPainter, QPainterPath, QPen,
                          QPixmap, QUndoCommand, QUndoStack)
 from .qt import (QApplication, QGraphicsItem, QGraphicsPixmapItem, QGraphicsRectItem,
@@ -27,6 +27,73 @@ TOOLS = ("select",) + DRAW_TOOLS + ("erase", "fill", "cutout", "crop")
 
 
 # ---------------------------------------------------------------- clipboard
+_CLIPBOARD_RELEASE_ARMED = False
+
+
+def arm_clipboard_shutdown_release() -> None:
+    """Release Python-owned clipboard MIME data before the interpreter exits."""
+    global _CLIPBOARD_RELEASE_ARMED
+    if _CLIPBOARD_RELEASE_ARMED:
+        return
+    _CLIPBOARD_RELEASE_ARMED = True
+    import atexit
+    atexit.register(release_python_owned_clipboard)
+    app = QApplication.instance()
+    if app is not None:
+        app.aboutToQuit.connect(release_python_owned_clipboard)
+
+
+def release_python_owned_clipboard() -> None:
+    """Hand a Python-created clipboard object back to Qt while Python is alive.
+
+    ``QClipboard.setMimeData`` takes ownership of the ``QMimeData``. Qt destroys
+    that object from a C++ exit handler after Python has already finalized, and
+    Shiboken then crashes while tearing down the wrapper. Replacing the payload
+    with ``setImage`` / ``setText`` lets Qt own the surviving clipboard data and
+    keeps a copied screenshot pasteable after One4All quits.
+    """
+    app = QApplication.instance()
+    if app is None:
+        return
+    try:
+        clipboard = app.clipboard()
+        data = clipboard.mimeData() if clipboard is not None else None
+    except RuntimeError:
+        return
+    if clipboard is None or data is None:
+        return
+    try:
+        import shiboken6
+        if not shiboken6.isValid(data) or not shiboken6.createdByPython(data):
+            return
+    except Exception:
+        return
+    img = QImage()
+    text = ""
+    try:
+        if data.hasImage():
+            raw = data.imageData()
+            if isinstance(raw, QImage) and not raw.isNull():
+                img = QImage(raw)
+        if img.isNull() and data.hasFormat("image/png"):
+            loaded = QImage.fromData(bytes(data.data("image/png")), "PNG")
+            if not loaded.isNull():
+                img = loaded
+        if data.hasText():
+            text = data.text()
+    except RuntimeError:
+        return
+    try:
+        if not img.isNull():
+            clipboard.setImage(img)
+        elif text:
+            clipboard.setText(text)
+        else:
+            clipboard.clear()
+    except RuntimeError:
+        pass
+
+
 def copy_image_to_clipboard(img: QImage) -> None:
     """Put both ARGB32 QImage and PNG bytes on the clipboard to preserve alpha."""
     argb = img.convertToFormat(QImage.Format.Format_ARGB32)
@@ -38,6 +105,7 @@ def copy_image_to_clipboard(img: QImage) -> None:
     mime.setImageData(argb)
     mime.setData("image/png", ba)
     QApplication.clipboard().setMimeData(mime)
+    arm_clipboard_shutdown_release()
 
 
 SNAGPAK_ITEMS_MIME = "application/x-snagpak-items"
@@ -488,15 +556,15 @@ def _erase_segment(img: QImage, a: QPointF, b: QPointF, shape: str, size: float,
 
 # ---------------------------------------------------------------- scene
 class CanvasScene(QGraphicsScene):
-    document_changed = pyqtSignal()
-    defaults_changed = pyqtSignal(dict)
-    tool_changed = pyqtSignal(str)
-    text_edit_requested = pyqtSignal(str)
-    item_created = pyqtSignal(str)
-    item_activated = pyqtSignal(str)     # v3.3: floating item clicked / newly drawn -> pin edit box
-    deselect_requested = pyqtSignal()    # v3.3: first click on empty canvas while something is selected
-    item_hovered = pyqtSignal(object)         # AnnotationItem | None
-    status_message = pyqtSignal(str)
+    document_changed = Signal()
+    defaults_changed = Signal(dict)
+    tool_changed = Signal(str)
+    text_edit_requested = Signal(str)
+    item_created = Signal(str)
+    item_activated = Signal(str)     # v3.3: floating item clicked / newly drawn -> pin edit box
+    deselect_requested = Signal()    # v3.3: first click on empty canvas while something is selected
+    item_hovered = Signal(object)         # AnnotationItem | None
+    status_message = Signal(str)
 
     def __init__(self, image: QImage, defaults: dict | None = None, parent=None):
         super().__init__(parent)
@@ -775,7 +843,7 @@ class CanvasScene(QGraphicsScene):
         return img, bounds
 
     def copy_selected_items_to_clipboard(self) -> bool:
-        """Copy only the selected floating element(s) (transparent PNG + SnagPak item data)."""
+        """Copy only the selected floating element(s) (transparent PNG + One4All item data)."""
         sel = self.selected_annotations()
         if not sel:
             return False
@@ -796,6 +864,7 @@ class CanvasScene(QGraphicsScene):
         mime.setData("image/png", ba)
         mime.setData(SNAGPAK_ITEMS_MIME, QByteArray(json.dumps({"items": dicts}).encode("utf-8")))
         QApplication.clipboard().setMimeData(mime)
+        arm_clipboard_shutdown_release()
         self.status_message.emit(
             f"Copied {len(sel)} floating element{'s' if len(sel) != 1 else ''} to clipboard")
         return True
@@ -1733,7 +1802,7 @@ def _app_click_dispatcher():
 
 
 class CanvasView(QGraphicsView):
-    zoom_changed = pyqtSignal(float)
+    zoom_changed = Signal(float)
 
     def __init__(self, scene: CanvasScene | None = None, parent=None):
         super().__init__(parent)
@@ -1749,6 +1818,16 @@ class CanvasView(QGraphicsView):
         self._inline_uid: str | None = None
         if scene is not None:
             self.setScene(scene)
+
+    def closeEvent(self, event):
+        # Drop scene signal connections before Qt destroys the view. During
+        # interpreter shutdown a CanvasScene wrapper can already be gone while
+        # the C++ scene still emits selectionChanged.
+        try:
+            self.setScene(None)
+        except RuntimeError:
+            pass
+        super().closeEvent(event)
 
     def zoom(self) -> float:
         return self.transform().m11()
@@ -1818,8 +1897,9 @@ class CanvasView(QGraphicsView):
         sel = []
         if sc is not None:
             try:
-                sel = sc.selected_annotations()
-            except RuntimeError:
+                getter = getattr(sc, "selected_annotations", None)
+                sel = getter() if getter is not None else []
+            except (RuntimeError, AttributeError):
                 sel = []
         if sel:
             # Something is selected: keep ITS edit box open; hovering other items
@@ -1849,8 +1929,11 @@ class CanvasView(QGraphicsView):
         if sc is None:
             return
         try:
-            sel = sc.selected_annotations()
-        except RuntimeError:
+            getter = getattr(sc, "selected_annotations", None)
+            if getter is None:
+                return
+            sel = getter()
+        except (RuntimeError, AttributeError):
             return
         if not sel and self._inline_editor is None:
             self.hover_popup.unpin()

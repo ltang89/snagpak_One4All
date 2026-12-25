@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  AppStream metadata for One4All.
+  The component ID and <launchable> use the Flatpak app ID
+  io.github.ltang89.One4All (the Flatpak build installs the desktop entry
+  as io.github.ltang89.One4All.desktop). The .deb, install.sh and AppImage
+  keep one4all.desktop, so those build scripts rewrite <launchable> to
+  one4all.desktop when packaging.
+-->
+<component type="desktop-application">
+  <id>io.github.ltang89.One4All</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>One4All</name>
+  <summary>Capture, annotate and organize screenshots on Linux and Windows</summary>
+  <description>
+    <p>
+      One4All is an open-source screen capture, annotation editor and capture library,
+      designed to work on Linux (Wayland and X11) and Windows 10/11. It is based on
+      SnagPak by Joseph Palmer. Press Print Screen, drag a box and release
+      to capture a region instantly, then mark it up with arrows, shapes, callouts, numbered steps,
+      text, freehand drawing, highlights, blur and stamps.
+    </p>
+    <p>Features include:</p>
+    <ul>
+      <li>Instant click-drag-release region capture through the XDG Desktop Portal, with fallbacks for GNOME, wlroots and KDE.</li>
+      <li>Transparent canvas expansion and clipboard copies that keep their alpha channel.</li>
+      <li>Floating annotation objects with hover edit boxes and a contextual editor bar for every tool.</li>
+      <li>Curved arrows, callouts with movable tails, numbered steps, freehand Draw (floating or flat) with spray-paint textures, and a transparent eraser.</li>
+      <li>Fill, and horizontal or vertical Cut Out with five edge styles.</li>
+      <li>Effects such as color filters, greyscale, invert, sharpen, rotate and opacity, for the whole image or a single item.</li>
+      <li>55 original built-in transparent stamps plus import of your own PNG or SVG images.</li>
+      <li>A library sidebar organized by date, folder and tag, mirrored to real folders in the Pictures/One4All folder.</li>
+    </ul>
+  </description>
+  <developer id="io.github.ltang89">
+    <name>Lawrence Tang</name>
+  </developer>
+  <launchable type="desktop-id">io.github.ltang89.One4All.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Editor with an arrow, numbered steps, callouts and the library sidebar</caption>
+      <image>https://raw.githubusercontent.com/ltang89/snagpak_One4All/main/docs/screenshots/editor-annotations.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Editing a selected callout with the floating edit box and Callout toolbar</caption>
+      <image>https://raw.githubusercontent.com/ltang89/snagpak_One4All/main/docs/screenshots/callout-editing.png</image>
+    </screenshot>
+  </screenshots>
+  <categories>
+    <category>Graphics</category>
+    <category>Utility</category>
+  </categories>
+  <keywords>
+    <keyword>screenshot</keyword>
+    <keyword>capture</keyword>
+    <keyword>annotate</keyword>
+  </keywords>
+  <url type="homepage">https://github.com/ltang89/snagpak_One4All</url>
+  <url type="bugtracker">https://github.com/ltang89/snagpak_One4All/issues</url>
+  <url type="vcs-browser">https://github.com/ltang89/snagpak_One4All</url>
+  <provides>
+    <binary>one4all</binary>
+  </provides>
+  <releases>
+    <release version="4.0.0" date="2026-12-24">
+      <description>
+        <p>One4All free core: PySide6 port and product rename from SnagPak.</p>
+        <ul>
+          <li>Qt binding moved from PyQt5/PyQt6 to PySide6 (LGPL) for Windows 10/11 and Linux.</li>
+          <li>Product renamed to One4All. Existing SnagPak captures and settings are reused in place when the new folders are absent.</li>
+        </ul>
+      </description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

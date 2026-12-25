@@ -1,9 +1,8 @@
-"""Regression: SnagPak must start when PyQt6.QtSvg / PyQt5.QtSvg is missing.
+"""Regression: One4All must start when PySide6.QtSvg is missing.
 
-Ubuntu's python3-pyqt6 does not include PyQt6.QtSvg (it ships in the separate
-python3-pyqt6.qtsvg package), and the .deb only depends on python3-pyqt6.
-SnagPak 3.4.7 imported QtSvg as a hard requirement, so the app failed to start
-on a stock Ubuntu install.
+QtSvg stays optional so a minimal PySide6 install can still launch: without it,
+the app icon is drawn with the built-in QPainter logo and SVG imports fall back
+cleanly.
 """
 from __future__ import annotations
 
@@ -19,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 _CHILD = r"""
 import sys
-BLOCKED = {"PyQt6.QtSvg", "PyQt5.QtSvg"}
+BLOCKED = {"PySide6.QtSvg"}
 
 class Blocker:
     def find_spec(self, name, path=None, target=None):
@@ -41,7 +40,7 @@ for m in BLOCKED:
     else:
         raise SystemExit("blocker did not work for " + m)
 
-import snagpak.qt as qt
+import one4all.qt as qt
 assert qt.QtSvg is None, "QtSvg should be None when the module is missing"
 assert qt.QSvgRenderer is None, "QSvgRenderer should be None when QtSvg is missing"
 assert qt.QPixmap is not None
@@ -52,10 +51,10 @@ except AttributeError:
 else:
     raise SystemExit("expected AttributeError")
 
-from snagpak.qt import QApplication
+from one4all.qt import QApplication
 app = QApplication.instance() or QApplication([])
 
-from snagpak.icons import app_icon, app_logo_pixmap
+from one4all.icons import app_icon, app_logo_pixmap
 pm = app_logo_pixmap(64)
 assert not pm.isNull() and pm.width() == 64
 c = pm.toImage().pixelColor(32, 32)
@@ -63,12 +62,12 @@ assert c.alpha() > 0, "fallback logo is blank"
 ic = app_icon()
 assert not ic.isNull()
 
-from snagpak.editor import load_image_with_alpha
+from one4all.editor import load_image_with_alpha
 assert load_image_with_alpha(sys.argv[1]) is None, "SVG should fall back cleanly without QtSvg"
 im = load_image_with_alpha(sys.argv[2])
 assert im is not None and not im.isNull()
 
-import snagpak.app  # noqa: F401
+import one4all.app  # noqa: F401
 print("OK", qt.QT_API)
 """
 
@@ -80,26 +79,15 @@ def _have(mod):
         return False
 
 
-def _run_blocked(tmp_path, api):
+def test_starts_without_qtsvg(tmp_path):
+    if not _have("PySide6"):
+        pytest.skip("PySide6 not installed")
     svg = tmp_path / "x.svg"
     svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
                    '<rect width="10" height="10" fill="red"/></svg>')
-    png = ROOT / "assets" / "snagpak-128.png"
+    png = ROOT / "assets" / "one4all-128.png"
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(ROOT))
-    if api:
-        env["SNAGPAK_QT_API"] = api
-    else:
-        env.pop("SNAGPAK_QT_API", None)
-    return subprocess.run([sys.executable, "-c", _CHILD, str(svg), str(png)],
-                          cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=120)
-
-
-@pytest.mark.parametrize("api,mod", [("pyqt6", "PyQt6"), ("pyqt5", "PyQt5"), (None, None)])
-def test_starts_without_qtsvg(tmp_path, api, mod):
-    if mod and not _have(mod):
-        pytest.skip(mod + " not installed")
-    if mod is None and not (_have("PyQt6") or _have("PyQt5")):
-        pytest.skip("no Qt binding installed")
-    res = _run_blocked(tmp_path, api)
+    res = subprocess.run([sys.executable, "-c", _CHILD, str(svg), str(png)],
+                         cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=120)
     assert res.returncode == 0, res.stdout + "\n" + res.stderr
     assert "OK" in res.stdout

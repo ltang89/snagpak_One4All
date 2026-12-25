@@ -1,4 +1,4 @@
-from snagpak.app import main
+from one4all.app import main
 
 if __name__ == "__main__":
     raise SystemExit(main())

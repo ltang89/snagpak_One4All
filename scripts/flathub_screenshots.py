@@ -1,4 +1,4 @@
-"""Render the Flathub listing screenshots (1280x800) with SnagPak itself, offscreen.
+"""Render the Flathub listing screenshots (1280x800) with One4All itself, offscreen.
 
     QT_QPA_PLATFORM=offscreen python scripts/flathub_screenshots.py
 
@@ -19,17 +19,17 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 # at a 1280/1605 scale factor: the layout stays identical and the grab is exactly 1280x800.
 SCALE = 1280 / 1605
 os.environ.setdefault("QT_SCALE_FACTOR", repr(SCALE))
-os.environ["SNAGPAK_DATA_DIR"] = tempfile.mkdtemp(prefix="snagpak-flathub-shots-")
+os.environ["ONE4ALL_DATA_DIR"] = tempfile.mkdtemp(prefix="snagpak-flathub-shots-")
 
-from PyQt6.QtCore import QPointF, Qt  # noqa: E402
-from PyQt6.QtTest import QTest  # noqa: E402
-from PyQt6.QtWidgets import QApplication  # noqa: E402
+from one4all.qt import QPointF, Qt  # noqa: E402
+from one4all.qt import QTest  # noqa: E402
+from one4all.qt import QApplication  # noqa: E402
 
 app = QApplication(sys.argv)
 from headless_demo import sample_chart, sample_login  # noqa: E402
-from snagpak.config import Settings  # noqa: E402
-from snagpak.library import Library  # noqa: E402
-from snagpak.main_window import MainWindow  # noqa: E402
+from one4all.config import Settings  # noqa: E402
+from one4all.library import Library  # noqa: E402
+from one4all.main_window import MainWindow  # noqa: E402
 
 OUT = ROOT / "docs" / "screenshots"
 

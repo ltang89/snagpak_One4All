@@ -1,22 +1,22 @@
-"""Tests for SnagPak v3.2 polish: hover/single-click vs double-click edit modes,
+"""Tests for One4All v3.2 polish: hover/single-click vs double-click edit modes,
 Size controls, dashed shape borders, text outline colour/thickness, and a dedicated
 contextual options bar for every tool."""
 from __future__ import annotations
 
 import pytest
-from snagpak.qt import QPoint, QPointF, Qt
-from snagpak.qt import QColor, QImage
-from snagpak.qt import QTest
-from snagpak.qt import (QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFontComboBox,
+from one4all.qt import QPoint, QPointF, Qt
+from one4all.qt import QColor, QImage
+from one4all.qt import QTest
+from one4all.qt import (QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFontComboBox,
                              QLabel, QPushButton, QSpinBox)
 
-import snagpak
-from snagpak.canvas import CanvasScene
-from snagpak.config import Settings
-from snagpak.editor import TOOL_SPECS, EditorWidget
-from snagpak.hover_box import ColorSwatchButton
-from snagpak.items import EllipseItem, RectItem, item_from_dict
-from snagpak.library import Library
+import one4all
+from one4all.canvas import CanvasScene
+from one4all.config import Settings
+from one4all.editor import TOOL_SPECS, EditorWidget
+from one4all.hover_box import ColorSwatchButton
+from one4all.items import EllipseItem, RectItem, item_from_dict
+from one4all.library import Library
 
 
 @pytest.fixture(scope="session")
@@ -74,7 +74,7 @@ def tips(popup) -> list[str]:
 
 
 def test_version_is_3_2_0():
-    assert snagpak.__version__ in ("3.2.0", "3.3.0", "3.4.0", "3.4.1", "3.4.2", "3.4.4", "3.4.5", "3.4.6", "3.4.7", "3.4.8", "4.0.0")
+    assert one4all.__version__ in ("3.2.0", "3.3.0", "3.4.0", "3.4.1", "3.4.2", "3.4.4", "3.4.5", "3.4.6", "3.4.7", "3.4.8", "4.0.0")
 
 
 # ===================================================== 1. single vs double click, two edit modes

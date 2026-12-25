@@ -8,20 +8,20 @@ import sys
 import time
 
 import pytest
-from snagpak.qt import QPointF, Qt
-from snagpak.qt import QColor, QImage
-from snagpak.qt import QApplication, QMenu
+from one4all.qt import QPointF, Qt
+from one4all.qt import QColor, QImage
+from one4all.qt import QApplication, QMenu
 
-from snagpak import capture as cap
-from snagpak import config
-from snagpak import ipc
-from snagpak.canvas import (SNAGPAK_ITEMS_MIME, CanvasScene, clipboard_has_snagpak_items,
+from one4all import capture as cap
+from one4all import config
+from one4all import ipc
+from one4all.canvas import (SNAGPAK_ITEMS_MIME, CanvasScene, clipboard_has_snagpak_items,
                              clipboard_image)
-from snagpak.config import Settings
-from snagpak.editor import EditorWidget
-from snagpak.items import ImageItem
-from snagpak.library import Library
-from snagpak.region_overlay import RegionCaptureOverlay
+from one4all.config import Settings
+from one4all.editor import EditorWidget
+from one4all.items import ImageItem
+from one4all.library import Library
+from one4all.region_overlay import RegionCaptureOverlay
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -70,14 +70,15 @@ def test_ipc_message_roundtrip():
 
 
 def test_ipc_default_name_and_env_override(monkeypatch):
+    monkeypatch.delenv("ONE4ALL_IPC_NAME", raising=False)
     monkeypatch.delenv("SNAGPAK_IPC_NAME", raising=False)
     if hasattr(os, "getuid"):
-        assert ipc.default_server_name() == f"snagpak-ipc-{os.getuid()}"
+        assert ipc.default_server_name() == f"one4all-ipc-{os.getuid()}"
     else:  # Windows
         import getpass
         import re
-        assert ipc.default_server_name() == "snagpak-ipc-" + re.sub(r"[^A-Za-z0-9_.-]", "_", getpass.getuser())
-    monkeypatch.setenv("SNAGPAK_IPC_NAME", "custom-name")
+        assert ipc.default_server_name() == "one4all-ipc-" + re.sub(r"[^A-Za-z0-9_.-]", "_", getpass.getuser())
+    monkeypatch.setenv("ONE4ALL_IPC_NAME", "custom-name")
     assert ipc.default_server_name() == "custom-name"
 
 
@@ -120,15 +121,15 @@ def test_ipc_no_server_returns_false_and_stale_socket_is_replaced(qapp, tmp_path
 
 
 def _launch(args, env, timeout=20):
-    return subprocess.run([sys.executable, "-m", "snagpak", *args], cwd=ROOT, env=env,
+    return subprocess.run([sys.executable, "-m", "one4all", *args], cwd=ROOT, env=env,
                           capture_output=True, text=True, timeout=timeout)
 
 
 def test_second_launch_forwards_to_running_instance_and_exits(qapp, tmp_path):
     name = f"snagpak-proc-{os.getpid()}"
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", SNAGPAK_IPC_NAME=name,
-               SNAGPAK_DATA_DIR=str(tmp_path / "primary"))
-    primary = subprocess.Popen([sys.executable, "-m", "snagpak"], cwd=ROOT, env=env,
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", ONE4ALL_IPC_NAME=name,
+               ONE4ALL_DATA_DIR=str(tmp_path / "primary"))
+    primary = subprocess.Popen([sys.executable, "-m", "one4all"], cwd=ROOT, env=env,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
         # wait until the primary is listening
@@ -155,10 +156,10 @@ def test_second_launch_forwards_to_running_instance_and_exits(qapp, tmp_path):
 
 def test_fresh_capture_launch_keeps_window_hidden(qapp, tmp_path, monkeypatch):
     """--capture on a fresh instance must not show the main window before capturing."""
-    from snagpak import app as appmod
-    from snagpak.main_window import MainWindow
-    monkeypatch.setenv("SNAGPAK_NO_IPC", "1")
-    monkeypatch.setenv("SNAGPAK_DATA_DIR", str(tmp_path))
+    from one4all import app as appmod
+    from one4all.main_window import MainWindow
+    monkeypatch.setenv("ONE4ALL_NO_IPC", "1")
+    monkeypatch.setenv("ONE4ALL_DATA_DIR", str(tmp_path))
     seen = {}
 
     def fake_capture(self, mode, delay=None, *a, **k):
@@ -204,18 +205,18 @@ def test_region_overlay_has_no_tool_flag(qapp):
 
 
 def test_region_overlay_shown_fullscreen_on_wayland(qapp, tmp_path, monkeypatch):
-    from snagpak.main_window import MainWindow
-    monkeypatch.setenv("SNAGPAK_DATA_DIR", str(tmp_path))
+    from one4all.main_window import MainWindow
+    monkeypatch.setenv("ONE4ALL_DATA_DIR", str(tmp_path))
     w = MainWindow(Library(tmp_path / "lib"), Settings())
     calls = []
     monkeypatch.setattr(RegionCaptureOverlay, "showFullScreen", lambda self: calls.append("full"))
     monkeypatch.setattr(RegionCaptureOverlay, "show", lambda self: calls.append("show"))
-    monkeypatch.setattr("snagpak.main_window.session_info", lambda: {"wayland": True})
+    monkeypatch.setattr("one4all.main_window.session_info", lambda: {"wayland": True})
     w._show_region_overlay(img(300, 200), None, False)
     assert calls == ["full"]
     w._region_overlay = None
     calls.clear()
-    monkeypatch.setattr("snagpak.main_window.session_info", lambda: {"wayland": False})
+    monkeypatch.setattr("one4all.main_window.session_info", lambda: {"wayland": False})
     w._show_region_overlay(img(300, 200), None, False)
     assert calls == ["show"]
     w.close()
@@ -279,7 +280,8 @@ def test_deb_depends_include_qtdbus():
     assert os.path.exists(path)
     text = open(path, encoding="utf-8").read()
     depends = [ln for ln in text.splitlines() if ln.startswith("Depends:")]
-    assert depends and "python3-pyqt6" in depends[0] and "python3-pyqt6.qtdbus" not in depends[0]
+    assert depends and "python3-pyside6" not in depends[0]
+    assert "PySide6" in text
     recommends = [ln for ln in text.splitlines() if ln.startswith("Recommends:")]
     assert all("qtdbus" not in ln for ln in recommends)
 
@@ -292,8 +294,10 @@ def menu_for(editor, scene_pos, monkeypatch):
         captured["actions"] = [(a_.text(), a_.isEnabled()) for a_ in self.actions() if not a_.isSeparator()]
         captured["menu"] = self
         return None
-    monkeypatch.setattr(QMenu, "exec", fake_exec)
-    from snagpak.qt import QContextMenuEvent
+    def fake_qt_exec(menu, *a, **k):
+        return fake_exec(menu, *a, **k)
+    monkeypatch.setattr("one4all.canvas.qt_exec", fake_qt_exec)
+    from one4all.qt import QContextMenuEvent
     vp_pos = editor.view.mapFromScene(scene_pos)
     ev = QContextMenuEvent(QContextMenuEvent.Reason.Mouse, vp_pos, editor.view.viewport().mapToGlobal(vp_pos))
     QApplication.sendEvent(editor.view.viewport(), ev)
@@ -351,7 +355,7 @@ def test_right_click_on_background_copies_whole_image(editor, monkeypatch):
 def test_right_click_in_marquee_copies_marquee(editor, monkeypatch):
     ed = editor
     sc = ed.scene
-    sc.set_marquee(__import__("snagpak.qt", fromlist=["QRectF"]).QRectF(50, 50, 200, 100))
+    sc.set_marquee(__import__("one4all.qt", fromlist=["QRectF"]).QRectF(50, 50, 200, 100))
     cap_ = menu_for(ed, QPointF(100, 100), monkeypatch)
     texts = [t for t, _ in cap_["actions"]]
     assert "Copy" in texts and "Clear Selection" in texts
@@ -383,7 +387,7 @@ def test_paste_snagpak_items_restores_editable_element(editor):
 def test_paste_plain_image_falls_back_to_image_layer(editor):
     ed = editor
     sc = ed.scene
-    from snagpak.canvas import copy_image_to_clipboard
+    from one4all.canvas import copy_image_to_clipboard
     copy_image_to_clipboard(img(50, 40, "#ff123456"))
     assert not clipboard_has_snagpak_items()
     uid = sc.paste_from_clipboard(QPointF(10, 10))
@@ -397,8 +401,8 @@ def test_ctrl_c_copies_selected_element_or_whole_image(editor):
     ea = sc.item_by_uid(a)
     sc.clearSelection()
     ea.setSelected(True)
-    from snagpak.qt import QKeyEvent
-    from snagpak.qt import QEvent
+    from one4all.qt import QKeyEvent
+    from one4all.qt import QEvent
     ev = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
     sc.keyPressEvent(ev)
     assert clipboard_has_snagpak_items()
@@ -431,8 +435,8 @@ def _tray_with_items(editor):
 
 
 def test_tray_hover_shows_delete_button_and_leave_hides(editor):
-    from snagpak.qt import QEvent, QPointF
-    from snagpak.qt import QMouseEvent
+    from one4all.qt import QEvent, QPointF
+    from one4all.qt import QMouseEvent
     ed = editor
     tray = _tray_with_items(ed)
     if tray.count() == 0:
@@ -461,9 +465,9 @@ def test_tray_hover_shows_delete_button_and_leave_hides(editor):
 
 
 def test_tray_delete_button_click_emits_delete_without_selecting(editor):
-    from snagpak.qt import QEvent, QPointF
-    from snagpak.qt import QMouseEvent
-    from snagpak.qt import QTest
+    from one4all.qt import QEvent, QPointF
+    from one4all.qt import QMouseEvent
+    from one4all.qt import QTest
     ed = editor
     tray = _tray_with_items(ed)
     assert tray.count() >= 1

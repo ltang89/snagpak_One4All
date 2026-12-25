@@ -1,0 +1,109 @@
+# Flatpak manifest for One4All (app ID io.github.ltang89.One4All).
+#
+# Runtime: org.freedesktop.Platform 25.08 (Python 3.13). PySide6-Essentials, shiboken6
+# and Pillow are installed from pinned PyPI manylinux wheels, so nothing is compiled.
+#
+# Build locally (from the repository root):
+#   flatpak install flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08
+#   flatpak-builder --user --force-clean --disable-rofiles-fuse build-dir \
+#       packaging/flatpak/io.github.ltang89.One4All.yml
+#   flatpak-builder --run build-dir packaging/flatpak/io.github.ltang89.One4All.yml one4all --version
+app-id: io.github.ltang89.One4All
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+command: one4all
+finish-args:
+  # Display
+  - --share=ipc
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=dri
+  # Screen capture goes through the XDG Desktop Portal (org.freedesktop.portal.Screenshot).
+  # Capture library lives in ~/Pictures/One4All, or ~/Pictures/SnagPak when that
+  # folder already exists and One4All does not.
+  - --filesystem=xdg-pictures/One4All:create
+  - --filesystem=xdg-pictures/SnagPak:create
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - '*.pyc'
+  - __pycache__
+modules:
+  # QtNetwork (used by the single-instance IPC) links libgssapi_krb5, which the
+  # Freedesktop runtime does not ship, so MIT Kerberos is built from source here.
+  - name: krb5
+    buildsystem: simple
+    subdir: src
+    build-options:
+      prefix: /app
+    build-commands:
+      - ./configure --prefix=/app --disable-static --without-ldap --without-libedit --without-readline --without-keyutils --localstatedir=/var --sysconfdir=/etc
+      - make -j${FLATPAK_BUILDER_N_JOBS}
+      - make install
+    post-install:
+      - rm -rf /app/bin /app/sbin /app/share/man /app/include /app/lib/pkgconfig
+    cleanup:
+      - /bin
+      - /sbin
+      - /include
+      - /share/man
+      - /lib/pkgconfig
+    sources:
+      - type: archive
+        url: https://kerberos.org/dist/krb5/1.22/krb5-1.22.5.tar.gz
+        sha256: b46a99a5e56ea8f027e9315dd0a149f37b72257d56c61d415d6293d43674f43d
+
+  - name: python3-pillow
+    buildsystem: simple
+    build-commands:
+      - pip3 install --verbose --no-index --find-links=. --prefix=${FLATPAK_DEST} pillow
+    sources:
+      - type: file
+        url: https://files.pythonhosted.org/packages/ef/fe/f5cdaa2d1c4086e757430f368c271a58ee29cfe7378e7ae7b9d964015c25/pillow-13.0.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+        sha256: 5f56499c1a74d2b862beb0c33b8016f99d095858455df9d21583bbbc1c15b582
+        only-arches: [x86_64]
+      - type: file
+        url: https://files.pythonhosted.org/packages/fb/3c/cd0770e96d20bfd990db024bcbd43897ff3e88da1f4782cf90ea231b1d4f/pillow-13.0.0-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl
+        sha256: 19b66ca0a4d25cc0200b381ce824c7ea090db61427315e73cfb05dbf1b35c369
+        only-arches: [aarch64]
+
+  - name: python3-pyside6
+    buildsystem: simple
+    build-commands:
+      - pip3 install --verbose --no-index --find-links=. --prefix=${FLATPAK_DEST} shiboken6 PySide6-Essentials
+    sources:
+      - type: file
+        url: https://files.pythonhosted.org/packages/84/58/7ecca315073e1ef37bacc1d5afcf005cb91a9ca1c98224d17cfd7bb252f4/pyside6_essentials-6.12.1-cp310-abi3-manylinux_2_34_x86_64.whl
+        sha256: a00502f8690532b30eb5a40fc2b9268cb43448c668030812f29b542c09f5cec2
+        only-arches: [x86_64]
+      - type: file
+        url: https://files.pythonhosted.org/packages/09/5d/9312919bf4b9697d55eab81345e7e549e0d45f0414452ef7624782f5721e/shiboken6-6.12.1-cp310-abi3-manylinux_2_34_x86_64.whl
+        sha256: d03e14ac31e1c14929ac3962120000165a14d87ffef518c6b06457786c1b6f03
+        only-arches: [x86_64]
+      - type: file
+        url: https://files.pythonhosted.org/packages/39/0d/1c7559f3bd46a3b2edbf721e55a0bf573a0b6d2e1a111ff6f82594f8ac31/pyside6_essentials-6.12.1-cp310-abi3-manylinux_2_39_aarch64.whl
+        sha256: 4974e608791e40f5280a5f6f001151705be0a3f5624c789b953a54ca56939b55
+        only-arches: [aarch64]
+      - type: file
+        url: https://files.pythonhosted.org/packages/bf/0f/bc297bc07a0bd424ea5e098c348536b8c9b40dba7afc3edca3780840894a/shiboken6-6.12.1-cp310-abi3-manylinux_2_39_aarch64.whl
+        sha256: dfaa78c84515c0ca6c960092e0482e92792073020afaa986e6ac5d4e35fb4cab
+        only-arches: [aarch64]
+
+  - name: one4all
+    buildsystem: simple
+    build-commands:
+      - install -d ${FLATPAK_DEST}/lib/one4all ${FLATPAK_DEST}/bin
+      - cp -r one4all ${FLATPAK_DEST}/lib/one4all/
+      - install -Dm755 packaging/flatpak/one4all.sh ${FLATPAK_DEST}/bin/one4all
+      - install -Dm755 packaging/flatpak/one4all.sh ${FLATPAK_DEST}/bin/snagpak
+      - install -Dm644 packaging/one4all.desktop ${FLATPAK_DEST}/share/applications/${FLATPAK_ID}.desktop
+      - desktop-file-edit --set-icon=${FLATPAK_ID} ${FLATPAK_DEST}/share/applications/${FLATPAK_ID}.desktop
+      - install -Dm644 assets/one4all.svg ${FLATPAK_DEST}/share/icons/hicolor/scalable/apps/${FLATPAK_ID}.svg
+      - install -Dm644 assets/one4all-256.png ${FLATPAK_DEST}/share/icons/hicolor/256x256/apps/${FLATPAK_ID}.png
+      - install -Dm644 assets/one4all-128.png ${FLATPAK_DEST}/share/icons/hicolor/128x128/apps/${FLATPAK_ID}.png
+      - install -Dm644 packaging/io.github.ltang89.One4All.metainfo.xml ${FLATPAK_DEST}/share/metainfo/${FLATPAK_ID}.metainfo.xml
+      - install -Dm644 LICENSE ${FLATPAK_DEST}/share/licenses/${FLATPAK_ID}/LICENSE
+    sources:
+      - type: dir
+        path: ../..

@@ -5,7 +5,7 @@ emits it. Escape or a right-click cancels. There is no separate Capture button.
 """
 from __future__ import annotations
 
-from .qt import event_point, QPoint, QRect, Qt, pyqtSignal
+from .qt import event_point, QPoint, QRect, Qt, Signal
 from .qt import QColor, QFont, QGuiApplication, QImage, QPainter, QPen, QPixmap
 from .qt import QWidget
 
@@ -20,8 +20,8 @@ def virtual_desktop_geometry() -> QRect:
 
 
 class RegionCaptureOverlay(QWidget):
-    region_selected = pyqtSignal(QImage)
-    cancelled = pyqtSignal()
+    region_selected = Signal(QImage)
+    cancelled = Signal()
 
     def __init__(self, image: QImage, geometry: QRect | None = None, parent=None):
         super().__init__(parent)

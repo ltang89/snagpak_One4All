@@ -11,19 +11,19 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ["SNAGPAK_DATA_DIR"] = tempfile.mkdtemp(prefix="snagpak-demo-v34-")
+os.environ["ONE4ALL_DATA_DIR"] = tempfile.mkdtemp(prefix="snagpak-demo-v34-")
 
-from PyQt6.QtCore import QPointF, Qt
-from PyQt6.QtGui import QColor
-from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication
+from one4all.qt import QPointF, Qt
+from one4all.qt import QColor
+from one4all.qt import QTest
+from one4all.qt import QApplication
 
 app = QApplication(sys.argv)
 from headless_demo import build_library  # noqa: E402
-from snagpak.config import Settings  # noqa: E402
-from snagpak.insert_dialog import StampLibraryDialog  # noqa: E402
-from snagpak.library import Library  # noqa: E402
-from snagpak.main_window import MainWindow  # noqa: E402
+from one4all.config import Settings  # noqa: E402
+from one4all.insert_dialog import StampLibraryDialog  # noqa: E402
+from one4all.library import Library  # noqa: E402
+from one4all.main_window import MainWindow  # noqa: E402
 
 
 def main():
@@ -46,7 +46,7 @@ def main():
         ("pointer_hand", (300, 420), {}),
         ("lightbulb", (560, 420), {"opacity": 0.55}),
     ):
-        uid = sc.insert_image(__import__("snagpak.stamps", fromlist=["x"]).render_stamp(sid),
+        uid = sc.insert_image(__import__("one4all.stamps", fromlist=["x"]).render_stamp(sid),
                               QPointF(x, y), 110.0, stamp_id=sid)
         it = sc.item_by_uid(uid)
         if props:
@@ -62,7 +62,7 @@ def main():
     # move the mouse away: the edit box must persist while selected
     QTest.mouseMove(ed.view.viewport(), ed.view.mapFromScene(QPointF(760, 520)))
     app.processEvents()
-    w.statusBar().showMessage("SnagPak v4.0: Insert - built-in transparent stamps, Size / Color / Opacity editing")
+    w.statusBar().showMessage("One4All v4.0: Insert - built-in transparent stamps, Size / Color / Opacity editing")
     app.processEvents()
     out = ROOT / "screenshots" / "editor_v4_insert.png"
     assert w.grab().save(str(out))

@@ -13,19 +13,19 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ["SNAGPAK_DATA_DIR"] = tempfile.mkdtemp(prefix="snagpak-demo-v31-")
+os.environ["ONE4ALL_DATA_DIR"] = tempfile.mkdtemp(prefix="snagpak-demo-v31-")
 
-from PyQt6.QtCore import QPoint, QRect, Qt
-from PyQt6.QtGui import QImage, QPainter
-from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication
+from one4all.qt import QPoint, QRect, Qt
+from one4all.qt import QImage, QPainter
+from one4all.qt import QTest
+from one4all.qt import QApplication
 
 app = QApplication(sys.argv)
 from headless_demo import build_library, sample_login  # noqa: E402
-from snagpak.config import Settings  # noqa: E402
-from snagpak.library import Library  # noqa: E402
-from snagpak.main_window import MainWindow  # noqa: E402
-from snagpak.region_overlay import RegionCaptureOverlay  # noqa: E402
+from one4all.config import Settings  # noqa: E402
+from one4all.library import Library  # noqa: E402
+from one4all.main_window import MainWindow  # noqa: E402
+from one4all.region_overlay import RegionCaptureOverlay  # noqa: E402
 
 
 def main():
@@ -53,7 +53,7 @@ def main():
     app.processEvents()
     sc.on_item_hover_enter(step)
     step.setSelected(True)
-    w.statusBar().showMessage("SnagPak v3.1: Library sidebar on the right, Step font colour (Text Color swatch), Callout")
+    w.statusBar().showMessage("One4All v3.1: Library sidebar on the right, Step font colour (Text Color swatch), Callout")
     app.processEvents()
 
     shot = w.grab()

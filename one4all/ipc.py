@@ -1,7 +1,7 @@
 """Single-instance IPC over QLocalServer / QLocalSocket.
 
-When SnagPak is launched (e.g. by the Print Screen binding) while another
-SnagPak is already running, the new process forwards its command to the
+When One4All is launched (e.g. by the Print Screen binding) while another
+One4All is already running, the new process forwards its command to the
 running instance and exits, so captures open inside the existing window.
 """
 from __future__ import annotations
@@ -10,17 +10,14 @@ import json
 import os
 import time
 
-from .qt import QCoreApplication, QObject, QTimer, pyqtSignal
+from .qt import QCoreApplication, QObject, QTimer, Signal
 from .qt import QLocalServer, QLocalSocket
 
 CONNECT_TIMEOUT_MS = 400
 WRITE_TIMEOUT_MS = 1000
 
 
-def default_server_name() -> str:
-    override = os.environ.get("SNAGPAK_IPC_NAME")
-    if override:
-        return override
+def _ipc_user_token() -> str:
     try:
         uid = os.getuid()
     except AttributeError:  # Windows: no uid; use the user name
@@ -31,7 +28,18 @@ def default_server_name() -> str:
         except Exception:
             user = os.environ.get("USERNAME") or "user"
         uid = re.sub(r"[^A-Za-z0-9_.-]", "_", user)
-    return f"snagpak-ipc-{uid}"
+    return str(uid)
+
+
+def default_server_name() -> str:
+    override = os.environ.get("ONE4ALL_IPC_NAME") or os.environ.get("SNAGPAK_IPC_NAME")
+    if override:
+        return override
+    return f"one4all-ipc-{_ipc_user_token()}"
+
+
+def legacy_server_name() -> str:
+    return f"snagpak-ipc-{_ipc_user_token()}"
 
 
 def encode_message(capture: str | None = None, delay: int = 0, library: bool = False) -> bytes:
@@ -56,34 +64,51 @@ def decode_messages(data: bytes) -> list[dict]:
 
 def send_to_running_instance(payload: bytes, name: str | None = None) -> bool:
     """Try to deliver *payload* to a running instance. True if delivered."""
-    name = name or default_server_name()
-    sock = QLocalSocket()
-    sock.connectToServer(name)
-    if not sock.waitForConnected(CONNECT_TIMEOUT_MS):
+    if name is None:
+        if _send_to_server(payload, default_server_name()):
+            return True
+        # An older SnagPak process may still own the previous socket name.
+        if not (os.environ.get("ONE4ALL_IPC_NAME") or os.environ.get("SNAGPAK_IPC_NAME")):
+            return _send_to_server(payload, legacy_server_name())
         return False
-    sock.write(payload)
-    sock.flush()
-    # Wait until every byte has left this socket before closing it. On Windows,
-    # QLocalServer named pipes are created with a zero-byte buffer, so the
-    # overlapped write only completes once the running instance has actually
-    # read the data. waitForBytesWritten() alone blocks without letting this
-    # thread's event loop run, so when the server lives in the same thread (unit
-    # tests) it could never accept/read and the pending write was cancelled when
-    # the socket was destroyed, losing the command. Pump events while waiting so
-    # a same-thread server (and the client's own completion callbacks) can run;
-    # for a separate running instance this simply returns as soon as it reads.
-    _wait_until_written(sock, WRITE_TIMEOUT_MS)
-    sock.disconnectFromServer()
-    deadline = time.monotonic() + WRITE_TIMEOUT_MS / 1000.0
-    while (sock.state() != QLocalSocket.LocalSocketState.UnconnectedState
-           and time.monotonic() < deadline):
-        # ClosingState: Qt closes once the remaining bytes are written.
-        _process_events()
-        if sock.bytesToWrite() > 0:
-            sock.waitForBytesWritten(20)
-        elif sock.state() != QLocalSocket.LocalSocketState.UnconnectedState:
-            sock.waitForDisconnected(20)
-    return True
+    return _send_to_server(payload, name)
+
+
+def _send_to_server(payload: bytes, name: str) -> bool:
+    sock = QLocalSocket()
+    try:
+        sock.connectToServer(name)
+        if not sock.waitForConnected(CONNECT_TIMEOUT_MS):
+            return False
+        sock.write(payload)
+        sock.flush()
+        # Wait until every byte has left this socket before closing it. On Windows,
+        # QLocalServer named pipes are created with a zero-byte buffer, so the
+        # overlapped write only completes once the running instance has actually
+        # read the data. waitForBytesWritten() alone blocks without letting this
+        # thread's event loop run, so when the server lives in the same thread (unit
+        # tests) it could never accept/read and the pending write was cancelled when
+        # the socket was destroyed, losing the command. Pump events while waiting so
+        # a same-thread server (and the client's own completion callbacks) can run;
+        # for a separate running instance this simply returns as soon as it reads.
+        _wait_until_written(sock, WRITE_TIMEOUT_MS)
+        sock.disconnectFromServer()
+        deadline = time.monotonic() + WRITE_TIMEOUT_MS / 1000.0
+        while (sock.state() != QLocalSocket.LocalSocketState.UnconnectedState
+               and time.monotonic() < deadline):
+            # ClosingState: Qt closes once the remaining bytes are written.
+            _process_events()
+            if sock.bytesToWrite() > 0:
+                sock.waitForBytesWritten(20)
+            elif sock.state() != QLocalSocket.LocalSocketState.UnconnectedState:
+                sock.waitForDisconnected(20)
+        return True
+    finally:
+        try:
+            if sock.state() != QLocalSocket.LocalSocketState.UnconnectedState:
+                sock.abort()
+        except RuntimeError:
+            pass
 
 
 def _process_events() -> None:
@@ -102,9 +127,9 @@ def _wait_until_written(sock: QLocalSocket, timeout_ms: int) -> bool:
 
 
 class SingleInstanceServer(QObject):
-    """Listens for commands forwarded by later SnagPak launches."""
+    """Listens for commands forwarded by later One4All launches."""
 
-    message_received = pyqtSignal(dict)
+    message_received = Signal(dict)
 
     def __init__(self, name: str | None = None, parent=None):
         super().__init__(parent)
@@ -165,7 +190,11 @@ class SingleInstanceServer(QObject):
                 self._on_ready_read(sock)
 
     def _on_ready_read(self, sock: QLocalSocket):
-        buf = self._buffers.get(id(sock), b"") + bytes(sock.readAll())
+        try:
+            chunk = bytes(sock.readAll())
+        except RuntimeError:
+            return
+        buf = self._buffers.get(id(sock), b"") + chunk
         while b"\n" in buf:
             line, buf = buf.split(b"\n", 1)
             for msg in decode_messages(line):
@@ -173,9 +202,16 @@ class SingleInstanceServer(QObject):
         self._buffers[id(sock)] = buf
 
     def _on_disconnected(self, sock: QLocalSocket):
-        buf = self._buffers.pop(id(sock), b"") + bytes(sock.readAll())
+        try:
+            chunk = bytes(sock.readAll())
+        except RuntimeError:
+            chunk = b""
+        buf = self._buffers.pop(id(sock), b"") + chunk
         for msg in decode_messages(buf):
             self.message_received.emit(msg)
         if sock in self._clients:
             self._clients.remove(sock)
-        sock.deleteLater()
+        try:
+            sock.deleteLater()
+        except RuntimeError:
+            pass

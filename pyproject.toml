@@ -3,25 +3,26 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "snagpak"
+name = "one4all"
 version = "4.0.0"
-description = "Screen capture, annotation editor and capture library for Linux (Wayland-friendly)"
+description = "Screen capture, annotation editor and capture library for Linux and Windows"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
-dependencies = ["PyQt6>=6.4", "Pillow>=9.0"]
+dependencies = ["PySide6-Essentials>=6.4", "Pillow>=9.0"]
 
 [project.optional-dependencies]
 dev = ["pytest>=7"]
 
 [project.scripts]
-snagpak = "snagpak.app:main"
+one4all = "one4all.app:main"
+snagpak = "one4all.app:main"
 
 [tool.setuptools]
-packages = ["snagpak"]
+packages = ["one4all"]
 
 [tool.setuptools.package-data]
-snagpak = ["logo.png"]
+one4all = ["logo.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

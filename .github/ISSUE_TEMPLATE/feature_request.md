@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: Suggest an idea for SnagPak
+about: Suggest an idea for One4All
 title: "[Feature] "
 labels: enhancement
 assignees: ''
@@ -10,7 +10,7 @@ assignees: ''
 A clear description of the problem or workflow.
 
 **Describe the solution you'd like**
-What should SnagPak do?
+What should One4All do?
 
 **Describe alternatives you've considered**
 Any workarounds you use today.

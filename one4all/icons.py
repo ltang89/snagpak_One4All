@@ -172,7 +172,7 @@ def color_icon(color: QColor, size: int = 18) -> QIcon:
     return QIcon(pm)
 
 
-# SnagPak app logo: vibrant electric-blue angled double-screen stack inside a pure
+# One4All app logo: vibrant electric-blue angled double-screen stack inside a pure
 # black rounded squircle with glowing cyan rims and neon mint capture brackets.
 # Loaded directly from the bundled 512x512 PNG (zero QtSvg dependency) with a clean
 # QPainter fallback so the icon renders identically on Ubuntu, Linux, and Windows.
@@ -184,12 +184,12 @@ def _find_logo_png() -> "Path | None":
     from pathlib import Path
     candidates = [
         Path(__file__).resolve().parent / "logo.png",
-        Path(__file__).resolve().parents[1] / "assets" / "snagpak-512.png",
-        Path(__file__).resolve().parents[1] / "assets" / "snagpak-256.png",
+        Path(__file__).resolve().parents[1] / "assets" / "one4all-512.png",
+        Path(__file__).resolve().parents[1] / "assets" / "one4all-256.png",
     ]
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass:
-        candidates.insert(0, Path(meipass) / "snagpak" / "logo.png")
+        candidates.insert(0, Path(meipass) / "one4all" / "logo.png")
     for c in candidates:
         if c.is_file():
             return c
@@ -207,7 +207,7 @@ def _base_logo_pixmap() -> "QPixmap | None":
 
 
 def _paint_app_logo_fallback(pm: QPixmap, size: int) -> None:
-    """Crisp QPainter fallback of the SnagPak double-screen logo if logo.png is missing."""
+    """Crisp QPainter fallback of the One4All double-screen logo if logo.png is missing."""
     k = size / 512.0
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -228,7 +228,7 @@ def _paint_app_logo_fallback(pm: QPixmap, size: int) -> None:
 
 
 def app_logo_pixmap(size: int = 256) -> QPixmap:
-    """Render the SnagPak logo into a transparent pixmap of *size* x *size* pixels."""
+    """Render the One4All logo into a transparent pixmap of *size* x *size* pixels."""
     base = _base_logo_pixmap()
     if base is not None:
         if base.width() == size and base.height() == size:
@@ -247,7 +247,7 @@ def app_logo_pixmap(size: int = 256) -> QPixmap:
 
 @lru_cache(maxsize=1)
 def app_icon() -> QIcon:
-    """The SnagPak application icon (window titlebar, taskbar, system tray)."""
+    """The One4All application icon (window titlebar, taskbar, system tray)."""
     ic = QIcon()
     for s in APP_ICON_SIZES:
         ic.addPixmap(app_logo_pixmap(s))

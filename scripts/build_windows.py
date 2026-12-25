@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Build SnagPak Windows 8.1 / 10 / 11 release artifacts (PyQt5 + Python 3.11).
+"""Build One4All Windows 10 / 11 release artifacts (PySide6 + Python 3.11).
 
     python scripts/build_windows.py [--out ./release-files-windows]
 
 Produces:
-  SnagPak-<version>-windows-x64-portable.zip   Self-contained portable folder
-  SnagPak-<version>-windows-x64-setup.exe      Inno Setup installer (when iscc is installed)
+  One4All-<version>-windows-x64-portable.zip   Self-contained portable folder
+  One4All-<version>-windows-x64-setup.exe      Inno Setup installer (when iscc is installed)
   SHA256SUMS.txt                                Checksums for generated artifacts
 """
 from __future__ import annotations
@@ -25,7 +25,7 @@ ICO_SIZES = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256,
 
 
 def version() -> str:
-    for line in (ROOT / "snagpak" / "__init__.py").read_text(encoding="utf-8").splitlines():
+    for line in (ROOT / "one4all" / "__init__.py").read_text(encoding="utf-8").splitlines():
         if line.startswith("__version__"):
             return line.split("=", 1)[1].strip().strip('"\'')
     raise SystemExit("version not found")
@@ -42,13 +42,13 @@ def version_tuple(ver: str) -> tuple[int, int, int, int]:
 
 
 def generate_ico(src_png: Path | None = None, dst_ico: Path | None = None) -> Path:
-    """Create a multi-resolution Windows .ico from SnagPak's 256x256 PNG icon."""
+    """Create a multi-resolution Windows .ico from One4All's 256x256 PNG icon."""
     from PIL import Image
 
-    src = src_png or (ROOT / "assets" / "snagpak-256.png")
+    src = src_png or (ROOT / "assets" / "one4all-256.png")
     if not src.exists():
         raise FileNotFoundError(f"Source icon not found: {src}")
-    dst = dst_ico or (Path(tempfile.gettempdir()) / "snagpak.ico")
+    dst = dst_ico or (Path(tempfile.gettempdir()) / "one4all.ico")
     dst.parent.mkdir(parents=True, exist_ok=True)
     img = Image.open(src).convert("RGBA")
     img.save(dst, format="ICO", sizes=ICO_SIZES)
@@ -75,13 +75,13 @@ VSVersionInfo(
       StringTable(
         '040904B0',
         [
-          StringStruct('CompanyName', 'Joseph Palmer'),
-          StringStruct('FileDescription', 'SnagPak Screen Capture & Annotation Editor'),
+          StringStruct('CompanyName', 'Lawrence Tang'),
+          StringStruct('FileDescription', 'One4All Screen Capture & Annotation Editor'),
           StringStruct('FileVersion', '{ver}'),
-          StringStruct('InternalName', 'SnagPak'),
+          StringStruct('InternalName', 'One4All'),
           StringStruct('LegalCopyright', 'MIT License'),
-          StringStruct('OriginalFilename', 'SnagPak.exe'),
-          StringStruct('ProductName', 'SnagPak'),
+          StringStruct('OriginalFilename', 'One4All.exe'),
+          StringStruct('ProductName', 'One4All'),
           StringStruct('ProductVersion', '{ver}'),
         ]
       )
@@ -95,9 +95,9 @@ VSVersionInfo(
 
 
 def build_pyinstaller(ver: str, work: Path, ico: Path, ver_file: Path) -> Path:
-    entry = work / "snagpak_entry.py"
+    entry = work / "one4all_entry.py"
     entry.write_text(
-        "import sys\nfrom snagpak.app import main\nif __name__ == '__main__':\n    sys.exit(main())\n",
+        "import sys\nfrom one4all.app import main\nif __name__ == '__main__':\n    sys.exit(main())\n",
         encoding="utf-8",
     )
     dist_dir = work / "dist"
@@ -108,41 +108,42 @@ def build_pyinstaller(ver: str, work: Path, ico: Path, ver_file: Path) -> Path:
         "--clean",
         "--onedir",
         "--windowed",
-        "--name", "SnagPak",
+        "--name", "One4All",
         "--icon", str(ico),
         "--version-file", str(ver_file),
         "--distpath", str(dist_dir),
         "--workpath", str(build_dir),
         "--specpath", str(work),
         "--paths", str(ROOT),
-        "--add-data", f"{ROOT / 'snagpak' / 'logo.png'}{os.pathsep}snagpak",
-        "--hidden-import", "PyQt5.QtCore",
-        "--hidden-import", "PyQt5.QtGui",
-        "--hidden-import", "PyQt5.QtWidgets",
-        "--hidden-import", "PyQt5.QtNetwork",
-        "--hidden-import", "PyQt5.QtSvg",
+        "--add-data", f"{ROOT / 'one4all' / 'logo.png'}{os.pathsep}one4all",
+        "--hidden-import", "PySide6.QtCore",
+        "--hidden-import", "PySide6.QtGui",
+        "--hidden-import", "PySide6.QtWidgets",
+        "--hidden-import", "PySide6.QtNetwork",
+        "--hidden-import", "PySide6.QtSvg",
         "--hidden-import", "PIL.Image",
-        "--hidden-import", "snagpak.win_hotkey",
+        "--hidden-import", "one4all.win_hotkey",
+        "--exclude-module", "PyQt5",
         "--exclude-module", "PyQt6",
         "--exclude-module", "tkinter",
         str(entry),
     ]
     print("+", " ".join(cmd), flush=True)
     subprocess.run(cmd, check=True, cwd=str(work))
-    bundle = dist_dir / "SnagPak"
-    exe = bundle / "SnagPak.exe"
+    bundle = dist_dir / "One4All"
+    exe = bundle / "One4All.exe"
     if not exe.exists():
         raise SystemExit(f"Expected {exe} after PyInstaller build")
     return bundle
 
 
 def build_portable_zip(bundle: Path, ver: str, out: Path) -> Path:
-    target = out / f"SnagPak-{ver}-windows-x64-portable.zip"
+    target = out / f"One4All-{ver}-windows-x64-portable.zip"
     target.unlink(missing_ok=True)
     with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         for path in sorted(bundle.rglob("*")):
             if path.is_file():
-                rel = Path("SnagPak") / path.relative_to(bundle)
+                rel = Path("One4All") / path.relative_to(bundle)
                 zf.write(path, rel.as_posix())
     return target
 
@@ -166,7 +167,7 @@ def build_inno_installer(bundle: Path, ver: str, out: Path, ico: Path) -> Path |
     if not iscc:
         print("[build_windows] Inno Setup (iscc) not found; skipping installer .exe", file=sys.stderr)
         return None
-    iss = ROOT / "packaging" / "windows" / "snagpak.iss"
+    iss = ROOT / "packaging" / "windows" / "one4all.iss"
     cmd = [
         iscc,
         f"/DMyAppVersion={ver}",
@@ -178,7 +179,7 @@ def build_inno_installer(bundle: Path, ver: str, out: Path, ico: Path) -> Path |
     ]
     print("+", " ".join(cmd), flush=True)
     subprocess.run(cmd, check=True)
-    target = out / f"SnagPak-{ver}-windows-x64-setup.exe"
+    target = out / f"One4All-{ver}-windows-x64-setup.exe"
     if not target.exists():
         raise SystemExit(f"Expected {target} after Inno Setup build")
     return target
@@ -199,10 +200,10 @@ def write_sums(out: Path, files: list[Path]) -> None:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Build SnagPak Windows portable .zip and Inno Setup .exe")
-    ap.add_argument("--out", default=str(ROOT.parent / "snagpak-release-windows"))
-    ap.add_argument("--work", default=str(Path(tempfile.gettempdir()) / "snagpak-win-build"))
-    ap.add_argument("--icon-only", help="Only generate snagpak.ico at this path and exit")
+    ap = argparse.ArgumentParser(description="Build One4All Windows portable .zip and Inno Setup .exe")
+    ap.add_argument("--out", default=str(ROOT.parent / "one4all-release-windows"))
+    ap.add_argument("--work", default=str(Path(tempfile.gettempdir()) / "one4all-win-build"))
+    ap.add_argument("--icon-only", help="Only generate one4all.ico at this path and exit")
     ap.add_argument("--skip-installer", action="store_true", help="Skip Inno Setup .exe build")
     args = ap.parse_args(argv)
 
@@ -217,7 +218,7 @@ def main(argv=None) -> int:
     work.mkdir(parents=True, exist_ok=True)
 
     ver = version()
-    ico = generate_ico(dst_ico=work / "snagpak.ico")
+    ico = generate_ico(dst_ico=work / "one4all.ico")
     ver_file = write_version_info(ver, work / "version_info.txt")
     bundle = build_pyinstaller(ver, work, ico, ver_file)
 

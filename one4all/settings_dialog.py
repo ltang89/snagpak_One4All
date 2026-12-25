@@ -17,7 +17,7 @@ class SettingsDialog(QDialog):
     def __init__(self, settings, parent=None, hotkey_status: str = ""):
         super().__init__(parent)
         self.s = settings
-        self.setWindowTitle("SnagPak Preferences")
+        self.setWindowTitle("One4All Preferences")
         self.resize(580, 470)
         lay = QVBoxLayout(self)
         tabs = QTabWidget()
@@ -55,7 +55,7 @@ class SettingsDialog(QDialog):
             sc_row.addWidget(gnome_btn)
         gf.addRow("Capture shortcut", sc_row)
         if sys.platform == "win32":
-            tip_text = hotkey_status or "Global Windows hotkey active while SnagPak is running (falls back to Ctrl+Shift+Print if Windows Snipping Tool claims Print Screen)."
+            tip_text = hotkey_status or "Global Windows hotkey active while One4All is running (falls back to Ctrl+Shift+Print if Windows Snipping Tool claims Print Screen)."
             self.win_hotkey_label = QLabel(tip_text)
             self.win_hotkey_label.setWordWrap(True)
             gf.addRow("", self.win_hotkey_label)
@@ -108,6 +108,9 @@ class SettingsDialog(QDialog):
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         bb.accepted.connect(self._accept); bb.rejected.connect(self.reject)
         lay.addWidget(bb)
+        credit = QLabel("One4All is based on SnagPak by Joseph Palmer.")
+        credit.setWordWrap(True)
+        lay.addWidget(credit)
 
     def _bind_gnome(self):
         binding = self.shortcut_edit.keySequence().toString() or "Print"

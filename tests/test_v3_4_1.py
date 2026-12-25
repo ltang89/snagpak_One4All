@@ -4,15 +4,15 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from snagpak.qt import QPointF, QRectF, Qt
-from snagpak.qt import QColor, QImage
-from snagpak.qt import QTest
-from snagpak.qt import QApplication
+from one4all.qt import QPointF, QRectF, Qt
+from one4all.qt import QColor, QImage
+from one4all.qt import QTest
+from one4all.qt import QApplication
 
-from snagpak.config import Settings
-from snagpak.editor import EditorWidget
-from snagpak.items import FreehandItem
-from snagpak.library import Library
+from one4all.config import Settings
+from one4all.editor import EditorWidget
+from one4all.items import FreehandItem
+from one4all.library import Library
 
 L = Qt.MouseButton.LeftButton
 N = Qt.KeyboardModifier.NoModifier

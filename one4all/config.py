@@ -6,16 +6,52 @@ import os
 import shutil
 import subprocess
 import sys
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
+_CAPTURE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 
-def default_storage_dir() -> Path:
+
+def _env_data_dir() -> str | None:
+    return os.environ.get("ONE4ALL_DATA_DIR") or os.environ.get("SNAGPAK_DATA_DIR")
+
+
+def legacy_storage_dir() -> Path:
     return Path.home() / "Pictures" / "SnagPak"
 
 
+def folder_has_library(path: Path) -> bool:
+    """True when *path* already holds a capture library or image files."""
+    if not path.is_dir():
+        return False
+    if (path / "library.db").is_file():
+        return True
+    try:
+        for child in path.rglob("*"):
+            if child.is_file() and child.suffix.lower() in _CAPTURE_SUFFIXES:
+                return True
+    except OSError:
+        return False
+    return False
+
+
+def default_storage_dir() -> Path:
+    """Pictures/One4All, or the existing SnagPak folder when One4All is unused.
+
+    An empty or newly created ~/Pictures/One4All must not hide captures that
+    still live in ~/Pictures/SnagPak. Files are never moved or deleted.
+    """
+    new = Path.home() / "Pictures" / "One4All"
+    old = legacy_storage_dir()
+    if folder_has_library(new):
+        return new
+    if folder_has_library(old) or (old.exists() and not new.exists()):
+        return old
+    return new
+
+
 def data_dir() -> Path:
-    env = os.environ.get("SNAGPAK_DATA_DIR")
+    env = _env_data_dir()
     base = Path(env) if env else default_storage_dir()
     base.mkdir(parents=True, exist_ok=True)
     return base
@@ -46,7 +82,7 @@ def default_profiles() -> list[CaptureProfile]:
 
 @dataclass
 class Settings:
-    save_folder: str = str(default_storage_dir())
+    save_folder: str = field(default_factory=lambda: str(default_storage_dir()))
     default_format: str = "PNG"            # PNG | JPEG | WEBP
     auto_copy: bool = False
     auto_open_editor: bool = True
@@ -165,13 +201,36 @@ class Settings:
                 setattr(self, k, v)
 
     @classmethod
+    def _windows_config_dir(cls, name: str) -> Path | None:
+        appdata = os.environ.get("APPDATA")
+        if not appdata:
+            return None
+        return Path(appdata) / name
+
+    @classmethod
     def config_dir(cls) -> Path:
-        env = os.environ.get("SNAGPAK_DATA_DIR")
+        env = _env_data_dir()
         if env:
             base = Path(env)
         elif sys.platform == "win32":
-            appdata = os.environ.get("APPDATA")
-            base = (Path(appdata) / "SnagPak") if appdata else default_storage_dir()
+            new = cls._windows_config_dir("One4All")
+            old = cls._windows_config_dir("SnagPak")
+            storage = default_storage_dir()
+            if new is None:
+                base = storage
+            elif storage == legacy_storage_dir():
+                # Captures still live in the SnagPak folder: keep settings there too.
+                if old is not None and ((old / "settings.json").exists()
+                                        or not (new / "settings.json").exists()):
+                    base = old
+                else:
+                    base = new
+            elif (not (new / "settings.json").exists()
+                  and old is not None and (old / "settings.json").exists()):
+                # Read the old SnagPak config in place when the new one is absent.
+                base = old
+            else:
+                base = new
         else:
             base = default_storage_dir()
         base.mkdir(parents=True, exist_ok=True)
@@ -182,49 +241,82 @@ class Settings:
         return cls.config_dir() / "settings.json"
 
     @classmethod
+    def legacy_settings_path(cls) -> Path | None:
+        env = _env_data_dir()
+        if env:
+            return None
+        if sys.platform == "win32":
+            old = cls._windows_config_dir("SnagPak")
+            return (old / "settings.json") if old is not None else None
+        return legacy_storage_dir() / "settings.json"
+
+    @classmethod
     def load(cls) -> "Settings":
         p = cls.path()
+        if not p.exists():
+            legacy = cls.legacy_settings_path()
+            if legacy is not None and legacy.exists():
+                p = legacy
         s = cls()
-        if p.exists():
-            try:
-                raw = json.loads(p.read_text())
-                profiles = [CaptureProfile(**pr) for pr in raw.pop("profiles", [])] or default_profiles()
-                for k, v in raw.items():
-                    if hasattr(s, k):
-                        setattr(s, k, v)
-                s.profiles = profiles
-            except (ValueError, TypeError):
-                pass
+        if not p.exists():
+            return s
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                raise ValueError("settings root must be a JSON object")
+            profiles_raw = raw.pop("profiles", [])
+            profiles = [CaptureProfile(**pr) for pr in profiles_raw] or default_profiles()
+            allowed = {f.name for f in fields(cls)}
+            for k, v in raw.items():
+                if k in allowed:
+                    setattr(s, k, v)
+            s.profiles = profiles
+        except (OSError, ValueError, TypeError, UnicodeError):
+            _backup_bad_settings(p)
+            return cls()
         return s
 
     def save(self) -> None:
-        self.path().write_text(json.dumps(asdict(self), indent=2))
+        self.path().write_text(
+            json.dumps(asdict(self), indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+
+def _backup_bad_settings(path: Path) -> None:
+    """Keep a copy of an unreadable or corrupt settings file beside the original."""
+    backup = path.with_name(path.name + ".bak")
+    try:
+        backup.write_bytes(path.read_bytes())
+    except OSError:
+        pass
 
 
 def gnome_print_screen_commands(command: str | None = None, binding: str = "Print") -> list[list[str]]:
-    """Return the gsettings commands that bind Print Screen to SnagPak on GNOME."""
-    snagpak_bin = shutil.which("snagpak") or str(Path.home() / ".local" / "bin" / "snagpak")
+    """Return the gsettings commands that bind Print Screen to One4All on GNOME."""
+    one4all_bin = (shutil.which("one4all") or shutil.which("snagpak")
+                   or str(Path.home() / ".local" / "bin" / "one4all"))
     appimage = os.environ.get("APPIMAGE")
     if command is None and appimage:
         # Running from an AppImage: bind the shortcut to the AppImage file itself,
-        # since there is usually no `snagpak` on PATH.
-        snagpak_bin = appimage
-        if any(ch.isspace() for ch in snagpak_bin):
+        # since there is usually no `one4all` on PATH.
+        one4all_bin = appimage
+        if any(ch.isspace() for ch in one4all_bin):
             import shlex
-            snagpak_bin = shlex.quote(snagpak_bin)
+            one4all_bin = shlex.quote(one4all_bin)
     if command is None and not appimage and os.environ.get("SNAP") and os.environ.get("SNAP_NAME"):
-        # Running from the snap: inside the sandbox the snagpak command resolves
-        # to a path under /snap/snagpak/<rev>/ that GNOME cannot execute.
+        # Running from the snap: inside the sandbox the one4all command resolves
+        # to a path under /snap/one4all/<rev>/ that GNOME cannot execute.
         # GNOME must launch the host-visible snap command instead.
-        snap_name = os.environ.get("SNAP_INSTANCE_NAME") or os.environ.get("SNAP_NAME") or "snagpak"
-        snagpak_bin = f"/snap/bin/{snap_name}"
-    cmd = command or f"{snagpak_bin} --capture region"
-    slot = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/snagpak/"
+        snap_name = os.environ.get("SNAP_INSTANCE_NAME") or os.environ.get("SNAP_NAME") or "one4all"
+        one4all_bin = f"/snap/bin/{snap_name}"
+    cmd = command or f"{one4all_bin} --capture region"
+    slot = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/one4all/"
     schema = f"org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:{slot}"
     return [
         ["gsettings", "set", "org.gnome.shell.keybindings", "show-screenshot-ui", "[]"],
         ["gsettings", "set", "org.gnome.shell.keybindings", "screenshot", "[]"],
-        ["gsettings", "set", schema, "name", "SnagPak Capture"],
+        ["gsettings", "set", schema, "name", "One4All Capture"],
         ["gsettings", "set", schema, "command", cmd],
         ["gsettings", "set", schema, "binding", binding],
     ]
@@ -236,7 +328,7 @@ def configure_gnome_print_screen(command: str | None = None, binding: str = "Pri
         return False, "GNOME shortcut setup is only available on Linux GNOME desktops."
     if not shutil.which("gsettings"):
         return False, "gsettings not found on PATH (only available on GNOME desktops)."
-    slot = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/snagpak/"
+    slot = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/one4all/"
     try:
         cur = subprocess.run(
             ["gsettings", "get", "org.gnome.settings-daemon.plugins.media-keys", "custom-keybindings"],
@@ -261,6 +353,6 @@ def configure_gnome_print_screen(command: str | None = None, binding: str = "Pri
         )
         for cmd in gnome_print_screen_commands(command, binding):
             subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=10)
-        return True, f"Bound {binding} to SnagPak in GNOME Settings."
+        return True, f"Bound {binding} to One4All in GNOME Settings."
     except Exception as exc:
         return False, f"Could not update GNOME shortcut: {exc}"

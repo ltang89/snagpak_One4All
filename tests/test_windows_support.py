@@ -1,4 +1,4 @@
-"""Unit tests for Qt5/Qt6 compatibility layer and Windows 8.1/10/11 support."""
+"""Unit tests for the PySide6 Qt layer and Windows 10/11 support."""
 from __future__ import annotations
 
 import ctypes
@@ -12,11 +12,11 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from snagpak import capture as cap
-from snagpak import config as cfg
-from snagpak import qt
-from snagpak import win_hotkey
-from snagpak.qt import (QAction, QActionGroup, QColor, QImage, QPoint, QPointF,
+from one4all import capture as cap
+from one4all import config as cfg
+from one4all import qt
+from one4all import win_hotkey
+from one4all.qt import (QAction, QActionGroup, QColor, QImage, QPoint, QPointF,
                          QUndoCommand, QUndoStack, Qt, enable_high_dpi_scaling,
                          event_global_pos, event_point, event_pos, qt_exec,
                          set_desktop_file_name)
@@ -24,35 +24,29 @@ from snagpak.qt import (QAction, QActionGroup, QColor, QImage, QPoint, QPointF,
 ROOT = Path(__file__).resolve().parents[1]
 
 
-# ============================================================ 1. Qt5/Qt6 compat
+# ============================================================ 1. PySide6 helpers
 def test_qt_compat_exports_and_helpers(qapp):
-    assert qt.QT_API in ("pyqt5", "pyqt6")
-    assert qt.IS_PYQT5 != qt.IS_PYQT6
+    assert qt.QT_API == "pyside6"
     assert QAction is not None and QActionGroup is not None
     assert QUndoCommand is not None and QUndoStack is not None
+    assert qt.Signal is not None and qt.Slot is not None
 
-    # qt_exec works on objects exposing exec or exec_
+    # qt_exec works on objects exposing exec
     assert qt_exec(SimpleNamespace(exec=lambda x=1: x + 10), 5) == 15
-    assert qt_exec(SimpleNamespace(exec_=lambda: 42)) == 42
 
-    # event_pos / event_point / event_global_pos across Qt6 & Qt5 shapes
+    # event_pos / event_point / event_global_pos on Qt 6 event shapes
     ev6 = SimpleNamespace(position=lambda: QPointF(12.4, 34.6), globalPosition=lambda: QPointF(100.0, 200.0))
     assert event_pos(ev6) == QPointF(12.4, 34.6)
     assert event_point(ev6) == QPoint(12, 35)
     assert event_global_pos(ev6) == QPointF(100.0, 200.0)
 
-    ev5 = SimpleNamespace(localPos=lambda: QPointF(7.0, 9.0), globalPos=lambda: QPoint(50, 60))
-    assert event_pos(ev5) == QPointF(7.0, 9.0)
-    assert event_point(ev5) == QPoint(7, 9)
-    assert event_global_pos(ev5) == QPointF(50.0, 60.0)
-
-    # Scoped enums exist on both PyQt5 and PyQt6
+    # Scoped enums exist on PySide6 / Qt 6
     assert Qt.AlignmentFlag.AlignCenter is not None
     assert QImage.Format.Format_ARGB32_Premultiplied is not None
 
     # Safe no-op/helper calls
     enable_high_dpi_scaling()
-    set_desktop_file_name(qapp, "snagpak")
+    set_desktop_file_name(qapp, "one4all")
 
 
 # ============================================================ 2. Windows capture
@@ -253,16 +247,38 @@ def test_enable_windows_dpi_awareness(monkeypatch):
 # ============================================================ 4. Windows config & settings UI
 def test_windows_config_paths_and_gnome_guard(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.delenv("ONE4ALL_DATA_DIR", raising=False)
     monkeypatch.delenv("SNAGPAK_DATA_DIR", raising=False)
     monkeypatch.setenv("APPDATA", str(tmp_path))
-    assert cfg.Settings.config_dir() == tmp_path / "SnagPak"
-    assert cfg.Settings.path() == tmp_path / "SnagPak" / "settings.json"
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(cfg.Path, "home", classmethod(lambda cls: home))
+    assert cfg.Settings.config_dir() == tmp_path / "One4All"
+    assert cfg.Settings.path() == tmp_path / "One4All" / "settings.json"
     ok, msg = cfg.configure_gnome_print_screen()
     assert not ok and "Linux" in msg
 
 
+def test_windows_reads_legacy_snagpak_settings(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.delenv("ONE4ALL_DATA_DIR", raising=False)
+    monkeypatch.delenv("SNAGPAK_DATA_DIR", raising=False)
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(cfg.Path, "home", classmethod(lambda cls: home))
+    legacy = tmp_path / "SnagPak"
+    legacy.mkdir()
+    (legacy / "settings.json").write_text('{"auto_copy": true, "profiles": []}', encoding="utf-8")
+    loaded = cfg.Settings.load()
+    assert loaded.auto_copy is True
+    assert cfg.Settings.config_dir() == legacy
+
+
 def test_settings_dialog_windows_layout(qapp, monkeypatch):
-    from snagpak.settings_dialog import SettingsDialog
+    from one4all.settings_dialog import SettingsDialog
     monkeypatch.setattr(sys, "platform", "win32")
     dlg = SettingsDialog(cfg.Settings(), hotkey_status="Global hotkey active: Print")
     items = [dlg.backend.itemText(i) for i in range(dlg.backend.count())]
@@ -278,7 +294,7 @@ def test_build_windows_icon_version_and_zip(tmp_path):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
 
-    ico_path = mod.generate_ico(dst_ico=tmp_path / "snagpak.ico")
+    ico_path = mod.generate_ico(dst_ico=tmp_path / "one4all.ico")
     assert ico_path.exists() and ico_path.stat().st_size > 1000
     with Image.open(ico_path) as im:
         assert im.format == "ICO"
@@ -287,13 +303,13 @@ def test_build_windows_icon_version_and_zip(tmp_path):
 
     ver_file = mod.write_version_info("3.4.8", tmp_path / "ver.txt")
     txt = ver_file.read_text(encoding="utf-8")
-    assert "(3, 4, 8, 0)" in txt and "SnagPak.exe" in txt
+    assert "(3, 4, 8, 0)" in txt and "One4All.exe" in txt
 
     fake_bundle = tmp_path / "bundle"
     fake_bundle.mkdir()
-    (fake_bundle / "SnagPak.exe").write_bytes(b"MZ-fake")
-    (fake_bundle / "Qt5Core.dll").write_bytes(b"dll")
+    (fake_bundle / "One4All.exe").write_bytes(b"MZ-fake")
+    (fake_bundle / "Qt6Core.dll").write_bytes(b"dll")
     zp = mod.build_portable_zip(fake_bundle, "3.4.8", tmp_path)
-    assert zp.name == "SnagPak-3.4.8-windows-x64-portable.zip"
+    assert zp.name == "One4All-3.4.8-windows-x64-portable.zip"
     with zipfile.ZipFile(zp) as zf:
-        assert sorted(zf.namelist()) == ["SnagPak/Qt5Core.dll", "SnagPak/SnagPak.exe"]
+        assert sorted(zf.namelist()) == ["One4All/One4All.exe", "One4All/Qt6Core.dll"]

@@ -1,23 +1,23 @@
-"""Comprehensive test suite for all SnagPak v2 features."""
+"""Comprehensive test suite for all One4All v2 features."""
 from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
 
-from snagpak.qt import QEvent, QPointF, QRect, QRectF, Qt
-from snagpak.qt import QColor, QImage, QKeyEvent, QKeySequence, QMouseEvent, QPainter
-from snagpak.qt import QApplication
+from one4all.qt import QEvent, QPointF, QRect, QRectF, Qt
+from one4all.qt import QColor, QImage, QKeyEvent, QKeySequence, QMouseEvent, QPainter
+from one4all.qt import QApplication
 
 from conftest import make_image
-from snagpak import config, effects
-from snagpak.canvas import (CanvasScene, CanvasView, clipboard_image,
+from one4all import config, effects
+from one4all.canvas import (CanvasScene, CanvasView, clipboard_image,
                              copy_image_to_clipboard)
-from snagpak.editor import CanvasSizeDialog, export_image
-from snagpak.items import (ARROW_CAPS, BLUR_MODES, LINE_STYLES, SHAPE_KINDS,
+from one4all.editor import CanvasSizeDialog, export_image
+from one4all.items import (ARROW_CAPS, BLUR_MODES, LINE_STYLES, SHAPE_KINDS,
                             STEP_SHAPES, ArrowItem, BlurItem, HighlightItem,
                             ImageItem, StepItem, TextItem)
-from snagpak.library import Library
-from snagpak.main_window import MainWindow
+from one4all.library import Library
+from one4all.main_window import MainWindow
 
 
 def drag(qapp, view, a, b):
@@ -320,7 +320,7 @@ def test_expanded_effects_whole_image_and_single_item(qapp):
 
 # ------------------------------------------------------------------ 7. Disk Mirroring & Default Open Sidebar
 def test_disk_mirroring_and_subfolder_queries(qapp, tmp_path):
-    root = tmp_path / "SnagPak"
+    root = tmp_path / "One4All"
     lib = Library(root)
     f_year = lib.create_folder("2026")
     f_dec = lib.create_folder("December", parent_id=f_year)
@@ -357,9 +357,23 @@ def test_disk_mirroring_and_subfolder_queries(qapp, tmp_path):
     lib.close()
 
 
-def test_default_storage_dir_is_pictures_snagpak(monkeypatch):
+def test_default_storage_dir_is_pictures_one4all(monkeypatch, tmp_path):
+    monkeypatch.delenv("ONE4ALL_DATA_DIR", raising=False)
     monkeypatch.delenv("SNAGPAK_DATA_DIR", raising=False)
-    assert config.default_storage_dir() == Path.home() / "Pictures" / "SnagPak"
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    assert config.default_storage_dir() == tmp_path / "Pictures" / "One4All"
+
+
+def test_default_storage_dir_reuses_existing_snagpak_folder(monkeypatch, tmp_path):
+    monkeypatch.delenv("ONE4ALL_DATA_DIR", raising=False)
+    monkeypatch.delenv("SNAGPAK_DATA_DIR", raising=False)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    old = tmp_path / "Pictures" / "SnagPak"
+    old.mkdir(parents=True)
+    (old / "keep.png").write_bytes(b"png")
+    assert config.default_storage_dir() == old
+    assert (old / "keep.png").read_bytes() == b"png"
+    assert not (tmp_path / "Pictures" / "One4All").exists()
 
 
 def test_sidebar_default_open_and_print_screen_shortcut(qapp, data_dir):

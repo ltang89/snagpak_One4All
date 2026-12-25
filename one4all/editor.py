@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 
-from .qt import qt_exec, event_point, QEvent, QPoint, QRect, QSize, Qt, QTimer, pyqtSignal
+from .qt import qt_exec, event_point, QEvent, QPoint, QRect, QSize, Qt, QTimer, Signal
 from .qt import QAction, QActionGroup, QColor, QIcon, QImage, QKeySequence, QPixmap
 from .qt import (QApplication, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QSlider,
                              QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFontComboBox,
@@ -314,8 +314,8 @@ class CaptureTray(QScrollArea):
     Keeps the QListWidget-style helpers (count/item/visualItemRect) used elsewhere.
     """
 
-    capture_activated = pyqtSignal(int)
-    action_requested = pyqtSignal(str, int)
+    capture_activated = Signal(int)
+    action_requested = Signal(str, int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -607,10 +607,10 @@ class EditorWidget(QWidget):
     """Annotation editor surface with Draw (Float/Flat), Erase, Cut Out (H/V),
     Fill, hover edit popup, simultaneous inline text editing and retained settings."""
 
-    document_saved = pyqtSignal(int)
-    status = pyqtSignal(str)
-    blank_canvas_requested = pyqtSignal(QImage)   # New Blank Canvas -> MainWindow.add_blank_canvas
-    blank_canvas_created = pyqtSignal(int)
+    document_saved = Signal(int)
+    status = Signal(str)
+    blank_canvas_requested = Signal(QImage)   # New Blank Canvas -> MainWindow.add_blank_canvas
+    blank_canvas_created = Signal(int)
 
     def __init__(self, library, settings, parent=None):
         super().__init__(parent)
@@ -2114,8 +2114,11 @@ class EditorWidget(QWidget):
         if sc is None:
             return
         try:
-            sel = sc.selected_annotations()
-        except RuntimeError:
+            getter = getattr(sc, "selected_annotations", None)
+            if getter is None:
+                return
+            sel = getter()
+        except (RuntimeError, AttributeError):
             return
         if len(sel) == 1:
             self._sync_bar_from_item(sel[0])
@@ -2286,7 +2289,8 @@ class EditorWidget(QWidget):
                                                      self.act_flatten_all, self.act_reset_steps]:
             a.setEnabled(has)
         self.effects_button.setEnabled(has)
-        sel = bool(has and sc.selected_annotations())
+        getter = getattr(sc, "selected_annotations", None) if has else None
+        sel = bool(getter()) if getter is not None else False
         for a in (self.act_flatten_sel, self.act_raise, self.act_lower, self.act_delete):
             a.setEnabled(sel)
         self.act_undo.setEnabled(has and sc.undo_stack.canUndo())

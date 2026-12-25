@@ -1,7 +1,7 @@
 """Built-in stamp library picker dialog (v3.4)."""
 from __future__ import annotations
 
-from .qt import QSize, Qt, pyqtSignal
+from .qt import QSize, Qt, Signal
 from .qt import QIcon, QPixmap
 from .qt import (QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit,
                              QListView, QListWidget, QListWidgetItem, QVBoxLayout)
@@ -12,7 +12,7 @@ from . import stamps
 class StampLibraryDialog(QDialog):
     """Categorized, searchable visual grid of the built-in transparent stamps."""
 
-    stamp_chosen = pyqtSignal(str)
+    stamp_chosen = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)

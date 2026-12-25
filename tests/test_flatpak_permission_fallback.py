@@ -1,18 +1,18 @@
 """Sandbox-safe (Flatpak) fallback: when the portal screenshot permission cannot be
-stored and the portal refuses the silent grab (response code 2), SnagPak briefly
+stored and the portal refuses the silent grab (response code 2), One4All briefly
 shows its window so GNOME's one-time permission dialog can appear, then retries."""
 from __future__ import annotations
 
 import pytest
-from snagpak.qt import QTimer
-from snagpak.qt import QColor, QImage
-from snagpak.qt import QApplication
+from one4all.qt import QTimer
+from one4all.qt import QColor, QImage
+from one4all.qt import QApplication
 
-from snagpak import capture as cap
-from snagpak.capture import CaptureCancelled, CaptureError
-from snagpak.config import Settings
-from snagpak.library import Library
-from snagpak.main_window import MainWindow
+from one4all import capture as cap
+from one4all.capture import CaptureCancelled, CaptureError
+from one4all.config import Settings
+from one4all.library import Library
+from one4all.main_window import MainWindow
 
 
 def picture():
@@ -60,7 +60,7 @@ class NoQt:
 
 @pytest.fixture
 def win(qapp, tmp_path, monkeypatch):
-    monkeypatch.setenv("SNAGPAK_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ONE4ALL_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(cap.time, "sleep", lambda s: None)
     monkeypatch.setattr(cap.shutil, "which", lambda n: None)
     monkeypatch.setattr(cap, "QtScreenBackend", NoQt)
@@ -89,7 +89,7 @@ def run(w):
 
 def test_sandboxed_first_capture_shows_window_and_retries_once(win, monkeypatch):
     w = win
-    monkeypatch.setattr(cap, "ensure_portal_screenshot_permission", lambda app_id="snagpak": False)
+    monkeypatch.setattr(cap, "ensure_portal_screenshot_permission", lambda app_id="one4all": False)
     portal = SandboxPortal(w, "allow")
     interactive = attach(w, portal)
     run(w)
@@ -107,7 +107,7 @@ def test_sandboxed_first_capture_shows_window_and_retries_once(win, monkeypatch)
 
 def test_sandboxed_after_grant_needs_no_window(win, monkeypatch):
     w = win
-    monkeypatch.setattr(cap, "ensure_portal_screenshot_permission", lambda app_id="snagpak": False)
+    monkeypatch.setattr(cap, "ensure_portal_screenshot_permission", lambda app_id="one4all": False)
     portal = SandboxPortal(w, "allow")
     portal.granted = True
     attach(w, portal)
@@ -120,7 +120,7 @@ def test_sandboxed_after_grant_needs_no_window(win, monkeypatch):
 
 def test_sandboxed_user_denies_falls_back_with_window_hidden(win, monkeypatch):
     w = win
-    monkeypatch.setattr(cap, "ensure_portal_screenshot_permission", lambda app_id="snagpak": False)
+    monkeypatch.setattr(cap, "ensure_portal_screenshot_permission", lambda app_id="one4all": False)
     portal = SandboxPortal(w, "deny")
     interactive = attach(w, portal)
     run(w)
@@ -131,7 +131,7 @@ def test_sandboxed_user_denies_falls_back_with_window_hidden(win, monkeypatch):
 
 def test_sandboxed_user_cancels_dialog_does_not_crash(win, monkeypatch):
     w = win
-    monkeypatch.setattr(cap, "ensure_portal_screenshot_permission", lambda app_id="snagpak": False)
+    monkeypatch.setattr(cap, "ensure_portal_screenshot_permission", lambda app_id="one4all": False)
     portal = SandboxPortal(w, "cancel")
     interactive = attach(w, portal)
     run(w)
@@ -141,7 +141,7 @@ def test_sandboxed_user_cancels_dialog_does_not_crash(win, monkeypatch):
 
 def test_sandboxed_cancel_of_overlay_keeps_hidden_window_hidden(win, monkeypatch):
     w = win
-    monkeypatch.setattr(cap, "ensure_portal_screenshot_permission", lambda app_id="snagpak": False)
+    monkeypatch.setattr(cap, "ensure_portal_screenshot_permission", lambda app_id="one4all": False)
     portal = SandboxPortal(w, "allow")
     attach(w, portal)
     run(w)
@@ -155,7 +155,7 @@ def test_non_sandboxed_permission_grant_unchanged(win, monkeypatch):
     w = win
     flag = {"granted": False}
 
-    def grant(app_id="snagpak"):
+    def grant(app_id="one4all"):
         flag["granted"] = True
         return True
     monkeypatch.setattr(cap, "ensure_portal_screenshot_permission", grant)
@@ -178,7 +178,7 @@ def test_non_sandboxed_permission_grant_unchanged(win, monkeypatch):
 
 def test_other_portal_errors_do_not_trigger_prompt(win, monkeypatch):
     w = win
-    monkeypatch.setattr(cap, "ensure_portal_screenshot_permission", lambda app_id="snagpak": False)
+    monkeypatch.setattr(cap, "ensure_portal_screenshot_permission", lambda app_id="one4all": False)
 
     class Portal(SandboxPortal):
         def capture(self, mode, interactive=None, timeout_ms=None):

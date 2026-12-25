@@ -1,7 +1,7 @@
-"""SnagPak built-in stamp / clipart library (v3.4).
+"""One4All built-in stamp / clipart library (v3.4).
 
 100% original artwork drawn with QPainter vector paths on a 256x256 canvas,
-released under the MIT license together with SnagPak. No third-party or
+released under the MIT license together with One4All. No third-party or
 stock imagery is used. Every stamp renders onto a fully transparent background.
 """
 from __future__ import annotations
@@ -12,6 +12,7 @@ from functools import lru_cache
 from .qt import QPointF, QRectF, Qt
 from .qt import (QBrush, QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath,
                          QPen, QPolygonF, QRadialGradient)
+from .qt import qimage_bits_bytes
 
 SIZE = 256
 
@@ -771,9 +772,7 @@ def tint_image(src: QImage, color) -> QImage:
     w, h = img.width(), img.height()
     tr, tg, tb = col.red(), col.green(), col.blue()
     # sample average luminance of visible pixels to normalise shading
-    ptr = img.bits()
-    ptr.setsize(img.sizeInBytes())
-    buf = bytearray(ptr.asstring() if hasattr(ptr, "asstring") else bytes(ptr))
+    buf = bytearray(qimage_bits_bytes(img, writable=True))
     stride = img.bytesPerLine()
     total = 0.0
     count = 0

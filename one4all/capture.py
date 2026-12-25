@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from .qt import qt_exec, QEventLoop, QObject, QTimer, pyqtSlot
+from .qt import qt_exec, QEventLoop, QObject, QTimer, Slot
 from .qt import QGuiApplication, QImage
 from .qt import QDBusConnection, QDBusMessage
 
@@ -32,12 +32,12 @@ REQUEST_IFACE = "org.freedesktop.portal.Request"
 
 
 def is_flatpak() -> bool:
-    """True when SnagPak runs inside a Flatpak sandbox."""
+    """True when One4All runs inside a Flatpak sandbox."""
     return os.path.exists("/.flatpak-info")
 
 
 def is_snap() -> bool:
-    """True when SnagPak runs inside a snap sandbox."""
+    """True when One4All runs inside a snap sandbox."""
     return bool(os.environ.get("SNAP")) and bool(os.environ.get("SNAP_NAME"))
 
 
@@ -46,7 +46,7 @@ def is_sandboxed() -> bool:
 
     Sandboxed builds cannot write the portal PermissionStore directly, so silent
     portal screenshots may need GNOME's one-time permission dialog, which is only
-    shown while the SnagPak window is focused (see MainWindow).
+    shown while the One4All window is focused (see MainWindow).
     """
     return is_flatpak() or is_snap()
 
@@ -97,12 +97,12 @@ def request_path(unique_name: str, token: str) -> str:
 
 # ------------------------------------------------------------------ portal
 class QtDBusTransport(QObject):
-    """Talks to the portal over the session bus using PyQt6.QtDBus."""
+    """Talks to the portal over the session bus using PySide6.QtDBus."""
 
     def __init__(self, bus=None):
         super().__init__()
         if QDBusConnection is None and bus is None:
-            raise CaptureError("PyQt6.QtDBus is not installed; using fallback capture backends")
+            raise CaptureError("PySide6.QtDBus is not installed; using fallback capture backends")
         self.bus = bus or QDBusConnection.sessionBus()
         self._cb = None
         self._path = None
@@ -128,27 +128,38 @@ class QtDBusTransport(QObject):
     def unique_name(self) -> str:
         return self.bus.baseService()
 
-    def _on_response(self, msg):
-        args = msg.arguments()
-        code = int(args[0]) if args else 2
-        results = args[1] if len(args) > 1 else {}
+    def _on_response(self, code, results):
         if self._cb:
-            self._cb(code, _plain(results))
+            self._cb(int(code), _plain(results) if results is not None else {})
+
+    def _on_response_i(self, code, results):
+        self._on_response(code, results)
 
     if QDBusMessage is not None:
-        # PyQt requires D-Bus signal receivers to be declared slots; skip when QtDBus is absent.
-        _on_response = pyqtSlot(QDBusMessage)(_on_response)
+        # Qt requires D-Bus signal receivers to be declared slots; skip when QtDBus is absent.
+        # uint + QVariantMap lets PySide6 convert the portal a{sv} payload to a dict.
+        # Also accept int32 so a fake/test portal that marshals Python ints still delivers.
+        _on_response = Slot("uint", "QVariantMap")(_on_response)
+        _on_response_i = Slot(int, "QVariantMap")(_on_response_i)
 
     def subscribe(self, path: str, callback) -> None:
         self.unsubscribe()
         self._cb, self._path = callback, path
-        ok = self.bus.connect("", path, REQUEST_IFACE, "Response", self._on_response)
-        if not ok:
+        # PySide6 needs receiver + SLOT. A signature match of "ua{sv}" can miss the
+        # portal Response on this binding, so subscribe without a signature filter.
+        ok_u = self.bus.connect("", path, REQUEST_IFACE, "Response",
+                                self, "1_on_response(uint,QVariantMap)")
+        ok_i = self.bus.connect("", path, REQUEST_IFACE, "Response",
+                                self, "1_on_response_i(int,QVariantMap)")
+        if not (ok_u or ok_i):
             raise CaptureError(f"could not subscribe to {path}")
 
     def unsubscribe(self) -> None:
         if self._path:
-            self.bus.disconnect("", self._path, REQUEST_IFACE, "Response", self._on_response)
+            self.bus.disconnect("", self._path, REQUEST_IFACE, "Response",
+                                self, "1_on_response(uint,QVariantMap)")
+            self.bus.disconnect("", self._path, REQUEST_IFACE, "Response",
+                                self, "1_on_response_i(int,QVariantMap)")
         self._path = None
 
     def call_screenshot(self, options: dict) -> str:
@@ -174,6 +185,8 @@ def _plain(v):
             pass
     if isinstance(v, dict):
         return {str(k): _plain(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
     return v
 
 
@@ -199,7 +212,7 @@ class PortalBackend:
     def capture(self, mode: str, interactive: bool | None = None,
                 timeout_ms: int | None = None) -> QImage:
         """timeout_ms overrides how long to wait for a non-interactive response."""
-        token = f"snagpak{int(time.time() * 1000)}{os.getpid()}"
+        token = f"one4all{int(time.time() * 1000)}{os.getpid()}"
         if interactive is None:
             interactive = mode in ("region", "window")
         options = {"handle_token": token, "interactive": interactive, "modal": bool(interactive)}
@@ -258,7 +271,7 @@ class CommandBackend:
         raise NotImplementedError
 
     def capture(self, mode: str) -> QImage:
-        fd, out = tempfile.mkstemp(suffix=".png", prefix="snagpak-")
+        fd, out = tempfile.mkstemp(suffix=".png", prefix="one4all-")
         os.close(fd)
         os.unlink(out)
         try:
@@ -593,7 +606,7 @@ def _looks_blank(img: QImage) -> bool:
 
 
 def _command_fullscreen(binary_cmd: list[str]) -> QImage:
-    fd, out = tempfile.mkstemp(suffix=".png", prefix="snagpak-full-")
+    fd, out = tempfile.mkstemp(suffix=".png", prefix="one4all-full-")
     os.close(fd)
     os.unlink(out)
     try:
@@ -648,13 +661,13 @@ def _permission_via_gdbus(app_id: str, timeout_s: float) -> bool:
         return False
 
 
-def ensure_portal_screenshot_permission(app_id: str = "snagpak", timeout_s: float = 2.0) -> bool:
-    """Grant SnagPak permission for non-interactive portal screenshots.
+def ensure_portal_screenshot_permission(app_id: str = "one4all", timeout_s: float = 2.0) -> bool:
+    """Grant One4All permission for non-interactive portal screenshots.
 
-    When launched from the app menu or a GNOME shortcut, the portal knows SnagPak
-    by its desktop app ID ("snagpak"). Without a stored permission, a silent
+    When launched from the app menu or a GNOME shortcut, the portal knows One4All
+    by its desktop app ID ("one4all"). Without a stored permission, a silent
     Screenshot(interactive=False) needs an access dialog, which fails while the
-    SnagPak window is hidden ("Only the focused app is allowed to show a system
+    One4All window is hidden ("Only the focused app is allowed to show a system
     access dialog", portal response code 2). Storing 'yes' for the app ID in the
     portal PermissionStore lets the silent grab succeed.
 
@@ -667,7 +680,7 @@ def ensure_portal_screenshot_permission(app_id: str = "snagpak", timeout_s: floa
             return True
         ok2 = _permission_via_gdbus(app_id, timeout_s)
         if not ok2:
-            print(f"[snagpak] could not set portal screenshot permission for {app_id!r}",
+            print(f"[one4all] could not set portal screenshot permission for {app_id!r}",
                   file=sys.stderr, flush=True)
         return bool(ok2)
     except Exception:
@@ -708,7 +721,7 @@ def grab_fullscreen_silent(engine: "CaptureEngine | None" = None, env=None) -> t
 
     def log_failures():
         for f in failures:
-            print(f"[snagpak] silent fullscreen grab fallback: {f}", file=sys.stderr, flush=True)
+            print(f"[one4all] silent fullscreen grab fallback: {f}", file=sys.stderr, flush=True)
         failures.clear()
 
     win_backend = backends.get("windows") if backends else (WindowsCaptureBackend() if sys.platform == "win32" else None)
@@ -735,14 +748,14 @@ def grab_fullscreen_silent(engine: "CaptureEngine | None" = None, env=None) -> t
         if img is None and failures and not failures[-1].endswith(": cancelled"):
             log_failures()
             # Launched from the app menu / shortcut: the portal may refuse the silent
-            # grab because no screenshot permission is stored for app ID "snagpak".
+            # grab because no screenshot permission is stored for app ID "one4all".
             if engine is not None:
                 engine.last_silent_portal_errors = list(failures)
             granted = ensure_portal_screenshot_permission()
             if engine is not None:
                 engine.last_silent_permission_result = bool(granted)
             if granted:
-                print("[snagpak] granted portal screenshot permission for 'snagpak'; retrying",
+                print("[one4all] granted portal screenshot permission for 'one4all'; retrying",
                       file=sys.stderr, flush=True)
             time.sleep(0.15)
             img = attempt("portal-retry", p)

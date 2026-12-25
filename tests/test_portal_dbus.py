@@ -8,59 +8,35 @@ import textwrap
 import pytest
 
 from conftest import make_image
-from snagpak.qt import QtDBus
+from one4all.qt import QtDBus
 
 FAKE = textwrap.dedent('''
     import sys
     sys.path.insert(0, sys.argv[2])
-    from snagpak.qt import (IS_PYQT6, QCoreApplication, QDBusAbstractAdaptor,
-                             QDBusArgument, QDBusConnection, QDBusMessage,
+    from one4all.qt import (QCoreApplication, QDBusAbstractAdaptor,
+                             QDBusConnection, QDBusMessage,
                              QDBusObjectPath, QObject, QTimer, QtCore,
-                             pyqtSlot, qt_exec)
+                             Slot, qt_exec)
     URI = sys.argv[1]
     app = QCoreApplication([])
     bus = QDBusConnection.sessionBus()
+    ClassInfo = QtCore.ClassInfo
 
-    if IS_PYQT6:
-        pyqtClassInfo = QtCore.pyqtClassInfo
-        QMetaType = QtCore.QMetaType
-
-        @pyqtClassInfo("D-Bus Interface", "org.freedesktop.portal.Screenshot")
-        class Adaptor(QDBusAbstractAdaptor):
-            def __init__(self, parent):
-                super().__init__(parent)
-                self.setAutoRelaySignals(False)
-            @pyqtSlot(str, "QVariantMap", result=QDBusObjectPath)
-            def Screenshot(self, parent_window, options):
-                token = options.get("handle_token", "t")
-                path = "/org/freedesktop/portal/desktop/request/fake/" + token
-                def emit():
-                    msg = QDBusMessage.createSignal(path, "org.freedesktop.portal.Request", "Response")
-                    code = QDBusArgument(); code.add(0, QMetaType.Type.UInt.value)
-                    msg.setArguments([code, {"uri": URI}])
-                    bus.send(msg)
-                QTimer.singleShot(150, emit)
-                return QDBusObjectPath(path)
-    else:
-        Q_CLASSINFO = QtCore.Q_CLASSINFO
-        QMetaType = QtCore.QMetaType
-
-        class Adaptor(QDBusAbstractAdaptor):
-            Q_CLASSINFO("D-Bus Interface", "org.freedesktop.portal.Screenshot")
-            def __init__(self, parent):
-                super().__init__(parent)
-                self.setAutoRelaySignals(False)
-            @pyqtSlot(str, "QVariantMap", result=QDBusObjectPath)
-            def Screenshot(self, parent_window, options):
-                token = options.get("handle_token", "t")
-                path = "/org/freedesktop/portal/desktop/request/fake/" + token
-                def emit():
-                    msg = QDBusMessage.createSignal(path, "org.freedesktop.portal.Request", "Response")
-                    code = QDBusArgument(); code.add(0, QMetaType.UInt)
-                    msg.setArguments([code, {"uri": URI}])
-                    bus.send(msg)
-                QTimer.singleShot(150, emit)
-                return QDBusObjectPath(path)
+    @ClassInfo(**{"D-Bus Interface": "org.freedesktop.portal.Screenshot"})
+    class Adaptor(QDBusAbstractAdaptor):
+        def __init__(self, parent):
+            super().__init__(parent)
+            self.setAutoRelaySignals(False)
+        @Slot(str, "QVariantMap", result=QDBusObjectPath)
+        def Screenshot(self, parent_window, options):
+            token = options.get("handle_token", "t")
+            path = "/org/freedesktop/portal/desktop/request/fake/" + token
+            def emit():
+                msg = QDBusMessage.createSignal(path, "org.freedesktop.portal.Request", "Response")
+                msg.setArguments([0, {"uri": URI}])
+                bus.send(msg)
+            QTimer.singleShot(150, emit)
+            return QDBusObjectPath(path)
 
     root = QObject()
     Adaptor(root)
@@ -97,9 +73,9 @@ def test_qtdbus_portal_roundtrip(tmp_path):
             client = textwrap.dedent('''
                 import sys
                 sys.path.insert(0, %r)
-                from snagpak.qt import QApplication
+                from one4all.qt import QApplication
                 app = QApplication([])
-                from snagpak.capture import PortalBackend
+                from one4all.capture import PortalBackend
                 b = PortalBackend(timeout_ms=5000)
                 assert b.available(), "portal not visible"
                 img = b.capture("region")

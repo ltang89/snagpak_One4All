@@ -1,7 +1,7 @@
-"""Tests for the SnagPak vibrant electric-blue double-screen app logo & branding assets."""
+"""Tests for the One4All vibrant electric-blue double-screen app logo & branding assets."""
 from pathlib import Path
 
-from snagpak.icons import app_icon, app_logo_pixmap
+from one4all.icons import app_icon, app_logo_pixmap
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -37,7 +37,7 @@ def test_app_icon_has_multiple_sizes(qapp):
 
 
 def test_main_window_and_tray_use_app_icon(qapp, library):
-    from snagpak.main_window import MainWindow
+    from one4all.main_window import MainWindow
     w = MainWindow(library=library)
     try:
         assert not w.windowIcon().isNull()
@@ -49,14 +49,14 @@ def test_main_window_and_tray_use_app_icon(qapp, library):
 
 
 def test_packaged_logo_assets_are_new_branding():
-    from snagpak.qt import QImage
-    svg = (ROOT / "assets" / "snagpak.svg").read_text(encoding="utf-8")
+    from one4all.qt import QImage
+    svg = (ROOT / "assets" / "one4all.svg").read_text(encoding="utf-8")
     assert "data:image/png;base64," in svg
-    assert (ROOT / "data" / "snagpak.svg").read_text(encoding="utf-8") == svg
-    assert (ROOT / "assets" / "snagpak.ico").is_file()
-    assert (ROOT / "snagpak" / "logo.png").is_file()
+    assert (ROOT / "data" / "one4all.svg").read_text(encoding="utf-8") == svg
+    assert (ROOT / "assets" / "one4all.ico").is_file()
+    assert (ROOT / "one4all" / "logo.png").is_file()
     for sz in (16, 24, 32, 48, 64, 128, 256, 512):
-        name = f"assets/snagpak-{sz}.png"
+        name = f"assets/one4all-{sz}.png"
         img = QImage(str(ROOT / name))
         assert not img.isNull(), name
         assert (img.width(), img.height()) == (sz, sz)
