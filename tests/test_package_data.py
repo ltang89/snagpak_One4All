@@ -33,3 +33,11 @@ def test_export_web_cli_writes_player_index(tmp_path):
     with zipfile.ZipFile(out) as zf:
         names = zf.namelist()
     assert any(name.endswith("index.html") for name in names)
+
+
+def test_export_web_cli_returns_nonzero_when_course_is_missing(tmp_path):
+    from one4all.app import main
+
+    out = tmp_path / "missing-web.zip"
+    assert main(["--export-web", str(tmp_path / "no-such-course"), str(out)]) == 1
+    assert not out.exists()

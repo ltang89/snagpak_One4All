@@ -31,7 +31,11 @@ def main(argv=None) -> int:
         from elearn.export import export_web
 
         course_dir, out_zip = args.export_web
-        export_web(course_dir, out_zip)
+        try:
+            export_web(course_dir, out_zip)
+        except Exception as exc:
+            print(f"export failed: {exc}", file=sys.stderr)
+            return 1
         print(out_zip)
         return 0
     if sys.platform == "win32":

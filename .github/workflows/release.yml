@@ -177,12 +177,16 @@ jobs:
         shell: pwsh
         run: |
           $exe = "$env:RUNNER_TEMP\one4all-win-build\dist\One4All\One4All.exe"
+          $course = Join-Path $env:GITHUB_WORKSPACE "elearn\examples\demo_course"
           $out = Join-Path $env:RUNNER_TEMP "frozen-demo-web.zip"
           $extract = Join-Path $env:RUNNER_TEMP "frozen-demo-web"
           Remove-Item -Force $out -ErrorAction SilentlyContinue
           Remove-Item -Recurse -Force $extract -ErrorAction SilentlyContinue
-          & $exe --export-web "$env:GITHUB_WORKSPACE\elearn\examples\demo_course" $out
-          if ($LASTEXITCODE -ne 0) { throw "One4All.exe --export-web failed with exit code $LASTEXITCODE" }
+          # One4All.exe is a PyInstaller --windowed (GUI subsystem) binary.
+          # PowerShell's & operator does not wait for it, and $LASTEXITCODE stays unset.
+          $proc = Start-Process -FilePath $exe -ArgumentList "--export-web `"$course`" `"$out`"" -Wait -PassThru
+          Write-Host "One4All.exe --export-web exit $($proc.ExitCode)"
+          if ($proc.ExitCode -ne 0) { throw "One4All.exe --export-web failed with exit code $($proc.ExitCode)" }
           if (-not (Test-Path $out)) { throw "Frozen export did not write $out" }
           Expand-Archive -Path $out -DestinationPath $extract -Force
           $index = Get-ChildItem -Path $extract -Recurse -Filter index.html | Select-Object -First 1
