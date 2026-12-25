@@ -17,7 +17,19 @@ def _isolate_home(monkeypatch, home: Path) -> None:
     monkeypatch.delenv("ONE4ALL_DATA_DIR", raising=False)
     monkeypatch.delenv("SNAGPAK_DATA_DIR", raising=False)
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    if sys.platform == "win32":
+        # Windows settings live in %APPDATA%, not in the Pictures library folder.
+        appdata = home / "AppData" / "Roaming"
+        appdata.mkdir(parents=True, exist_ok=True)
+        monkeypatch.setenv("APPDATA", str(appdata))
+
+
+def _legacy_settings_path(old_pictures: Path) -> Path:
+    if sys.platform == "win32":
+        return Path(os.environ["APPDATA"]) / "SnagPak" / "settings.json"
+    return old_pictures / "settings.json"
 
 
 def test_empty_one4all_folder_does_not_hide_snagpak_captures(monkeypatch, tmp_path):
@@ -31,15 +43,17 @@ def test_empty_one4all_folder_does_not_hide_snagpak_captures(monkeypatch, tmp_pa
     img = QImage(12, 8, QImage.Format.Format_ARGB32)
     img.fill(QColor("#3366cc"))
     assert img.save(str(shot), "PNG")
-    (old / "settings.json").write_text(
+    _isolate_home(monkeypatch, home)
+    settings_path = _legacy_settings_path(old)
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    settings_path.write_text(
         json.dumps({"default_format": "JPEG", "save_folder": str(old)}),
         encoding="utf-8",
     )
-    _isolate_home(monkeypatch, home)
 
     assert config.default_storage_dir() == old
     assert config.data_dir() == old
-    assert config.Settings.path() == old / "settings.json"
+    assert config.Settings.path() == settings_path
     loaded = config.Settings.load()
     assert loaded.default_format == "JPEG"
     assert Path(loaded.save_folder) == old
