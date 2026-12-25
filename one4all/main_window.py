@@ -150,9 +150,10 @@ class MainWindow(QMainWindow):
 
     def _tray_icon(self):
         self.tray_icon = None
+        self._tray_menu = None
         if QSystemTrayIcon.isSystemTrayAvailable():
             t = QSystemTrayIcon(app_icon(), self)
-            m = QMenu()
+            m = QMenu(self)
             m.addAction("Capture Region (Print Screen)", lambda: self.capture("region"))
             m.addAction("Capture Window", lambda: self.capture("window"))
             m.addAction("Capture Full Screen", lambda: self.capture("fullscreen"))
@@ -163,6 +164,7 @@ class MainWindow(QMainWindow):
             t.activated.connect(self._on_tray_activated)
             t.show()
             self.tray_icon = t
+            self._tray_menu = m
 
     def _init_windows_hotkey(self):
         if sys.platform != "win32":

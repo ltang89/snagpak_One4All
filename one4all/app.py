@@ -50,8 +50,8 @@ def main(argv=None) -> int:
     if not ipc_disabled:
         name = default_server_name()
         payload = encode_message(args.capture, args.delay, args.library)
-        if send_to_running_instance(payload, name):
-            # Another One4All is running: it handles the command in its own window.
+        if send_to_running_instance(payload):
+            # Another One4All or legacy SnagPak instance handles the command.
             return 0
         server = SingleInstanceServer(name, app)
         server.listen()

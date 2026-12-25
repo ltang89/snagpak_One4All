@@ -6,8 +6,10 @@ import os
 import shutil
 import subprocess
 import sys
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
+
+_CAPTURE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 
 
 def _env_data_dir() -> str | None:
@@ -18,15 +20,32 @@ def legacy_storage_dir() -> Path:
     return Path.home() / "Pictures" / "SnagPak"
 
 
-def default_storage_dir() -> Path:
-    """Pictures/One4All, or the existing SnagPak folder when One4All is absent.
+def folder_has_library(path: Path) -> bool:
+    """True when *path* already holds a capture library or image files."""
+    if not path.is_dir():
+        return False
+    if (path / "library.db").is_file():
+        return True
+    try:
+        for child in path.rglob("*"):
+            if child.is_file() and child.suffix.lower() in _CAPTURE_SUFFIXES:
+                return True
+    except OSError:
+        return False
+    return False
 
-    Existing captures stay in place: if ~/Pictures/SnagPak exists and
-    ~/Pictures/One4All does not, the old folder is used without moving files.
+
+def default_storage_dir() -> Path:
+    """Pictures/One4All, or the existing SnagPak folder when One4All is unused.
+
+    An empty or newly created ~/Pictures/One4All must not hide captures that
+    still live in ~/Pictures/SnagPak. Files are never moved or deleted.
     """
     new = Path.home() / "Pictures" / "One4All"
     old = legacy_storage_dir()
-    if not new.exists() and old.exists():
+    if folder_has_library(new):
+        return new
+    if folder_has_library(old) or (old.exists() and not new.exists()):
         return old
     return new
 
@@ -63,7 +82,7 @@ def default_profiles() -> list[CaptureProfile]:
 
 @dataclass
 class Settings:
-    save_folder: str = str(default_storage_dir())
+    save_folder: str = field(default_factory=lambda: str(default_storage_dir()))
     default_format: str = "PNG"            # PNG | JPEG | WEBP
     auto_copy: bool = False
     auto_open_editor: bool = True
@@ -196,8 +215,16 @@ class Settings:
         elif sys.platform == "win32":
             new = cls._windows_config_dir("One4All")
             old = cls._windows_config_dir("SnagPak")
+            storage = default_storage_dir()
             if new is None:
-                base = default_storage_dir()
+                base = storage
+            elif storage == legacy_storage_dir():
+                # Captures still live in the SnagPak folder: keep settings there too.
+                if old is not None and ((old / "settings.json").exists()
+                                        or not (new / "settings.json").exists()):
+                    base = old
+                else:
+                    base = new
             elif (not (new / "settings.json").exists()
                   and old is not None and (old / "settings.json").exists()):
                 # Read the old SnagPak config in place when the new one is absent.
@@ -231,20 +258,38 @@ class Settings:
             if legacy is not None and legacy.exists():
                 p = legacy
         s = cls()
-        if p.exists():
-            try:
-                raw = json.loads(p.read_text())
-                profiles = [CaptureProfile(**pr) for pr in raw.pop("profiles", [])] or default_profiles()
-                for k, v in raw.items():
-                    if hasattr(s, k):
-                        setattr(s, k, v)
-                s.profiles = profiles
-            except (ValueError, TypeError):
-                pass
+        if not p.exists():
+            return s
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                raise ValueError("settings root must be a JSON object")
+            profiles_raw = raw.pop("profiles", [])
+            profiles = [CaptureProfile(**pr) for pr in profiles_raw] or default_profiles()
+            allowed = {f.name for f in fields(cls)}
+            for k, v in raw.items():
+                if k in allowed:
+                    setattr(s, k, v)
+            s.profiles = profiles
+        except (OSError, ValueError, TypeError, UnicodeError):
+            _backup_bad_settings(p)
+            return cls()
         return s
 
     def save(self) -> None:
-        self.path().write_text(json.dumps(asdict(self), indent=2))
+        self.path().write_text(
+            json.dumps(asdict(self), indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+
+def _backup_bad_settings(path: Path) -> None:
+    """Keep a copy of an unreadable or corrupt settings file beside the original."""
+    backup = path.with_name(path.name + ".bak")
+    try:
+        backup.write_bytes(path.read_bytes())
+    except OSError:
+        pass
 
 
 def gnome_print_screen_commands(command: str | None = None, binding: str = "Print") -> list[list[str]]:

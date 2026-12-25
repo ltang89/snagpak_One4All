@@ -248,8 +248,12 @@ def test_enable_windows_dpi_awareness(monkeypatch):
 def test_windows_config_paths_and_gnome_guard(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.delenv("ONE4ALL_DATA_DIR", raising=False)
-    monkeypatch.delenv("ONE4ALL_DATA_DIR", raising=False)
+    monkeypatch.delenv("SNAGPAK_DATA_DIR", raising=False)
     monkeypatch.setenv("APPDATA", str(tmp_path))
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(cfg.Path, "home", classmethod(lambda cls: home))
     assert cfg.Settings.config_dir() == tmp_path / "One4All"
     assert cfg.Settings.path() == tmp_path / "One4All" / "settings.json"
     ok, msg = cfg.configure_gnome_print_screen()
@@ -261,6 +265,10 @@ def test_windows_reads_legacy_snagpak_settings(monkeypatch, tmp_path):
     monkeypatch.delenv("ONE4ALL_DATA_DIR", raising=False)
     monkeypatch.delenv("SNAGPAK_DATA_DIR", raising=False)
     monkeypatch.setenv("APPDATA", str(tmp_path))
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(cfg.Path, "home", classmethod(lambda cls: home))
     legacy = tmp_path / "SnagPak"
     legacy.mkdir()
     (legacy / "settings.json").write_text('{"auto_copy": true, "profiles": []}', encoding="utf-8")
