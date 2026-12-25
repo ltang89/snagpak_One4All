@@ -597,6 +597,52 @@ def splice_steps(course: Course, sim_id: str, index: int, steps: list[SimStep]) 
     return sim
 
 
+def replace_step_range(
+    course: Course,
+    sim_id: str,
+    from_step_id: str,
+    to_step_id: str,
+    steps: list[SimStep],
+) -> Block:
+    """Replace an inclusive step range and keep sim-level masks applying by range.
+
+    Masks whose ``from_step`` / ``to_step`` pointed at a replaced id are retargeted
+    to the first / last incoming step so the covered span still follows order.
+    """
+    sim = course.find_sim(sim_id)
+    if sim is None:
+        raise KeyError(f"no sim with id {sim_id!r}")
+    ids = [step.id for step in sim.steps]
+    if from_step_id not in ids:
+        raise KeyError(f"no step with id {from_step_id!r}")
+    if to_step_id not in ids:
+        raise KeyError(f"no step with id {to_step_id!r}")
+    start = ids.index(from_step_id)
+    end = ids.index(to_step_id)
+    if start > end:
+        start, end = end, start
+    incoming = [deepcopy(step) for step in steps]
+    if not incoming:
+        raise ValueError("replacement steps must not be empty")
+    old_slice = sim.steps[start:end + 1]
+    replaced_ids = {step.id for step in old_slice}
+    old_masks = [SimMask.from_dict(mask.to_dict()) for mask in sim.masks]
+    sim.steps[start:end + 1] = incoming
+    first_new = incoming[0].id
+    last_new = incoming[-1].id
+    for mask in sim.masks:
+        if mask.from_step in replaced_ids:
+            mask.from_step = first_new
+        if mask.to_step in replaced_ids:
+            mask.to_step = last_new
+    errors = validate_course(course)
+    if errors:
+        sim.steps[start:start + len(incoming)] = old_slice
+        sim.masks = old_masks
+        raise CourseValidationError(errors)
+    return sim
+
+
 def clone_course(course: Course) -> Course:
     return Course.from_dict(deepcopy(course.to_dict()))
 

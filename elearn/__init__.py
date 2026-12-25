@@ -6,6 +6,7 @@ from elearn.model import (
     save_course,
     validate_course,
     replace_step_screenshot,
+    replace_step_range,
     splice_steps,
     effective_masks,
 )
@@ -17,6 +18,7 @@ __all__ = [
     "save_course",
     "validate_course",
     "replace_step_screenshot",
+    "replace_step_range",
     "splice_steps",
     "effective_masks",
     "export_web",

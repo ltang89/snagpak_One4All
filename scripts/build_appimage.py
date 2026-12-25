@@ -37,7 +37,7 @@ APPIMAGETOOL_URL = ("https://github.com/AppImage/appimagetool/releases/download/
                     "continuous/appimagetool-x86_64.AppImage")
 APPIMAGETOOL_CACHE = Path("/tmp/appimagetool-x86_64.AppImage")
 
-HIDDEN_IMPORTS = ["PySide6.QtDBus", "PySide6.QtSvg", "PySide6.QtNetwork", "PIL", "PIL.Image"]
+HIDDEN_IMPORTS = ["PySide6.QtDBus", "PySide6.QtSvg", "PySide6.QtNetwork", "PIL", "PIL.Image", "pynput", "mss", "elearn"]
 EXCLUDED_MODULES = [
     "PySide6.QtWebEngine", "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets",
     "PySide6.QtWebEngineQuick", "PySide6.Qt3DCore", "PySide6.Qt3DRender", "PySide6.Qt3DAnimation",

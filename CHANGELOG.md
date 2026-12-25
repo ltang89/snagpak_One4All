@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Record-once click recorder (`one4all/recorder/`): Record simulation turns real clicks into an elearn sim (screenshot + hotspot per click, aggregated type steps, key steps). Pause with Ctrl+Shift+F8, stop with Ctrl+Shift+F9. Typed text is stored in the project as accepted answers. Re-record a step range and replace one screenshot without dropping hotspots, captions, or sim-level masks. Wayland shows a clear "not supported yet" message.
+
 ### Changed
 
 - Ported Qt from PyQt5/PyQt6 to PySide6 (LGPL) and dropped Windows 8.1. Targets are Windows 10/11 and Linux (Wayland + X11).
