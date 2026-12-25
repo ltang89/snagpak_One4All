@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import threading
-
-from one4all.qt import Qt, QTimer
-from one4all.qt import QApplication, QHBoxLayout, QLabel, QPushButton, QThread, QWidget
+from one4all.qt import Qt, Slot
+from one4all.qt import QApplication, QHBoxLayout, QLabel, QMetaObject, QObject, QPushButton, QThread, QWidget
 
 
 class RecordingControl(QWidget):
@@ -56,7 +54,6 @@ class RecordingControl(QWidget):
     def hide_for_capture(self) -> None:
         self.visible = False
         self.hide()
-        QTimer.singleShot(0, lambda: None)
 
     def restore_after_capture(self) -> None:
         self.visible = True
@@ -84,6 +81,13 @@ class RecordingControl(QWidget):
     def close_control(self) -> None:
         self.visible = False
         self.hide()
+        self.close()
+
+    def contains_global(self, x: float, y: float) -> bool:
+        if not self.visible:
+            return False
+        geo = self.frameGeometry()
+        return geo.contains(int(x), int(y))
 
     def _pause_clicked(self) -> None:
         if self._on_pause:
@@ -94,40 +98,65 @@ class RecordingControl(QWidget):
             self._on_stop()
 
 
+class _OverlayBridge(QObject):
+    """Lives on the GUI thread so hook threads can hide the control promptly."""
+
+    def __init__(self, control: RecordingControl):
+        super().__init__()
+        self.control = control
+        app = QApplication.instance()
+        if app is not None:
+            self.moveToThread(app.thread())
+
+    @Slot()
+    def hide_slot(self) -> None:
+        self.control.hide_for_capture()
+        app = QApplication.instance()
+        if app is not None:
+            app.processEvents()
+
+    @Slot()
+    def restore_slot(self) -> None:
+        self.control.restore_after_capture()
+        app = QApplication.instance()
+        if app is not None:
+            app.processEvents()
+
+    @Slot(int)
+    def count_slot(self, count: int) -> None:
+        self.control.set_step_count(count)
+
+
 class ThreadSafeOverlay:
     """Hide/show the floating control on the Qt thread before a screenshot grab."""
 
     def __init__(self, control: RecordingControl):
         self.control = control
+        self._bridge = _OverlayBridge(control)
 
     @property
     def visible(self) -> bool:
         return bool(self.control.visible)
 
     def hide_for_capture(self) -> None:
-        self._call(self.control.hide_for_capture)
+        self._invoke("hide_slot")
 
     def restore_after_capture(self) -> None:
-        self._call(self.control.restore_after_capture)
+        self._invoke("restore_slot")
 
     def set_step_count(self, count: int) -> None:
-        self._call(lambda: self.control.set_step_count(count))
+        self._invoke("count_slot", count)
 
-    def _call(self, fn) -> None:
+    def contains_point(self, x: float, y: float) -> bool:
+        return self.control.contains_global(x, y)
+
+    def _invoke(self, method: str, *args) -> None:
         app = QApplication.instance()
         if app is None or QThread.currentThread() == app.thread():
-            fn()
-            if app is not None:
-                app.processEvents()
+            getattr(self._bridge, method)(*args)
             return
-        done = threading.Event()
-
-        def _run():
-            try:
-                fn()
-                app.processEvents()
-            finally:
-                done.set()
-
-        QTimer.singleShot(0, _run)
-        done.wait(1.5)
+        conn = Qt.ConnectionType.BlockingQueuedConnection
+        if args:
+            QMetaObject.invokeMethod(self._bridge, method, conn, *args)
+        else:
+            QMetaObject.invokeMethod(self._bridge, method, conn)

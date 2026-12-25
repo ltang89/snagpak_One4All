@@ -2,13 +2,27 @@
 
 from __future__ import annotations
 
+import logging
+import threading
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from elearn.model import Block, Course, replace_step_range, replace_step_screenshot
+from elearn.model import (
+    Block,
+    Course,
+    CourseValidationError,
+    effective_masks,
+    replace_step_range,
+    replace_step_screenshot,
+    validate_course,
+)
+from elearn.paths import UnsafeMediaPath, is_safe_media_path
 from one4all.recorder.platform import recording_support
 from one4all.recorder.screenshot import MssGrabber
 from one4all.recorder.session import RecordingSession, SessionConfig
+
+log = logging.getLogger(__name__)
 
 
 class RecorderUnsupported(RuntimeError):
@@ -42,21 +56,34 @@ class RecorderEngine:
         self.config = config or SessionConfig(media_dir=self.media_dir)
         self.config.media_dir = self.media_dir
         self.session = RecordingSession(self.grabber, self.config, overlay=overlay)
+        self.session.on_stopped = self._on_session_stopped
         self.hooks_started = False
         self._start_hooks = start_hooks
         self._splice: tuple[Course, str, str, str] | None = None
+        self._stopping = False
 
     def start(self) -> None:
         live = self._should_start_hooks()
-        if live:
-            support = recording_support()
-            if not support.supported:
-                raise RecorderUnsupported(support.message)
-        self.session.start()
-        if live:
-            self._ensure_hooks()
-            self.hooks.start()
-            self.hooks_started = True
+        try:
+            if live:
+                support = recording_support()
+                if not support.supported:
+                    raise RecorderUnsupported(support.message)
+            self.session.start()
+            if live:
+                self._ensure_hooks()
+                self.hooks.start()
+                self.hooks_started = True
+        except Exception:
+            self.session.stopped = True
+            self.session.paused = False
+            if self.hooks is not None:
+                try:
+                    self.hooks.stop()
+                except Exception:
+                    log.exception("Failed to stop hooks after start error")
+            self.hooks_started = False
+            raise
 
     def record_into(
         self,
@@ -73,25 +100,60 @@ class RecorderEngine:
         self.start()
 
     def stop(self) -> RecorderResult:
-        if self.hooks_started and self.hooks is not None:
-            self.hooks.stop()
-            self.hooks_started = False
-        steps = self.session.stop()
-        result = RecorderResult(
-            steps=list(steps),
-            caption_suggestions=dict(self.session.caption_suggestions),
-        )
-        if self._splice is not None:
-            course, sim_id, from_id, to_id = self._splice
-            self._splice = None
-            result.sim = splice_recorded_range(course, sim_id, from_id, to_id, steps)
-        return result
+        self._stopping = True
+        try:
+            self._release_hooks()
+            steps = self.session.stop()
+            result = RecorderResult(
+                steps=list(steps),
+                caption_suggestions=dict(self.session.caption_suggestions),
+            )
+            if self._splice is not None:
+                course, sim_id, from_id, to_id = self._splice
+                self._splice = None
+                if steps:
+                    result.sim = splice_recorded_range(course, sim_id, from_id, to_id, steps)
+                else:
+                    result.sim = course.find_sim(sim_id)
+            return result
+        finally:
+            self._stopping = False
 
     def pause(self) -> None:
         self.session.pause()
 
     def resume(self) -> None:
         self.session.resume()
+
+    def _on_session_stopped(self) -> None:
+        if self._stopping:
+            return
+        self._release_hooks()
+
+    def _on_hook_error(self) -> None:
+        log.error("Stopping recording after a hook callback error")
+        try:
+            self.stop()
+        except Exception:
+            log.exception("Failed to stop recording after hook error")
+
+    def _release_hooks(self) -> None:
+        if not self.hooks_started or self.hooks is None:
+            return
+        hooks = self.hooks
+        self.hooks_started = False
+
+        def _stop() -> None:
+            try:
+                hooks.stop()
+            except Exception:
+                log.exception("Failed to stop recorder hooks")
+
+        # Never join listener threads from inside a hook callback.
+        if threading.current_thread() is threading.main_thread():
+            _stop()
+        else:
+            threading.Thread(target=_stop, name="one4all-recorder-stop", daemon=True).start()
 
     def _should_start_hooks(self) -> bool:
         if self._start_hooks is not None:
@@ -100,12 +162,15 @@ class RecorderEngine:
 
     def _ensure_hooks(self) -> None:
         if self.hooks is not None:
+            if hasattr(self.hooks, "_on_error") and self.hooks._on_error is None:
+                self.hooks._on_error = self._on_hook_error
             return
         from one4all.recorder.hooks import PynputHooks
 
         self.hooks = PynputHooks(
             on_mouse_down=lambda x, y, button: self.session.handle_mouse_down(x, y, button=button),
             on_key=lambda key, char, modifiers: self.session.handle_key(key, char=char, modifiers=modifiers),
+            on_error=self._on_hook_error,
         )
 
 
@@ -124,6 +189,22 @@ def replace_screenshot(
     filename: str | None = None,
 ) -> str:
     """Capture one fresh screen for *step_id* and keep hotspot, caption, and masks."""
+    step = course.find_step(step_id)
+    if step is None or step not in sim.steps:
+        raise KeyError(f"no step with id {step_id!r}")
+    errors = validate_course(course)
+    if errors:
+        raise CourseValidationError(errors)
+    name = filename or f"{step_id}-{uuid.uuid4().hex[:10]}-replaced.png"
+    if not is_safe_media_path(name) or Path(name).name != name:
+        raise UnsafeMediaPath(f"unsafe media path: {name!r}")
+    media = Path(media_dir)
+    dest = (media / name).resolve()
+    try:
+        dest.relative_to(media.resolve())
+    except ValueError as exc:
+        raise UnsafeMediaPath(f"destination escapes media directory: {name!r}") from exc
+
     grabber = grabber if grabber is not None else MssGrabber()
     if overlay is not None:
         overlay.hide_for_capture()
@@ -132,9 +213,7 @@ def replace_screenshot(
     finally:
         if overlay is not None:
             overlay.restore_after_capture()
-    media = Path(media_dir)
     media.mkdir(parents=True, exist_ok=True)
-    name = filename or f"{step_id}-replaced.png"
     dest = media / name
     shot.save(dest)
     ref = f"media/{name}"
@@ -142,13 +221,12 @@ def replace_screenshot(
     from one4all.recorder.metadata import write_capture_metadata
     from one4all.recorder.windowinfo import WindowProbe
 
-    step = course.find_step(step_id)
     geometry = getattr(shot, "geometry", None)
     write_capture_metadata(
         dest,
         step_id=step_id,
         probe_data=WindowProbe().snapshot(),
         dpi_scale=float(getattr(geometry, "scale", None) or 1.0),
-        masks=None if step is None else step.masks,
+        masks=effective_masks(sim, step),
     )
     return ref

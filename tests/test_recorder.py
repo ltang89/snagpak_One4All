@@ -218,7 +218,7 @@ def test_wayland_reports_not_supported_yet():
     support = recording_support(platform="linux", session_type="wayland", wayland_display="wayland-0")
     assert support.supported is False
     assert "not supported yet" in support.message.lower()
-    x11 = recording_support(platform="linux", session_type="x11", wayland_display="")
+    x11 = recording_support(platform="linux", session_type="x11", wayland_display="", display=":0")
     assert x11.supported is True
     windows = recording_support(platform="win32", session_type="", wayland_display="")
     assert windows.supported is True

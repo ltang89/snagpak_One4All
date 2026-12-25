@@ -20,6 +20,15 @@ KEY_STEP_NAMES = {
     "esc": "Escape",
     "escape": "Escape",
 }
+NAV_KEYS = {
+    "left": "Left",
+    "right": "Right",
+    "up": "Up",
+    "down": "Down",
+    "home": "Home",
+    "end": "End",
+    "delete": "Delete",
+}
 MODIFIER_ORDER = ("ctrl", "alt", "shift", "cmd")
 PAUSE_HOTKEY = ("f8", frozenset({"ctrl", "shift"}))
 STOP_HOTKEY = ("f9", frozenset({"ctrl", "shift"}))
@@ -50,6 +59,7 @@ class RecordingSession:
     _last_click: dict | None = None
     _shot_index: int = 0
     _last_shot_meta: dict = field(default_factory=dict)
+    on_stopped: object | None = None
 
     def start(self) -> None:
         self.steps = []
@@ -64,12 +74,16 @@ class RecordingSession:
         self._sync_overlay()
 
     def pause(self) -> None:
-        if not self.stopped:
-            self.paused = True
+        if self.stopped or self.paused:
+            return
+        self._flush_type_buffer(allow_grab=True)
+        self.paused = True
+        self._last_click = None
 
     def resume(self) -> None:
         if not self.stopped:
             self.paused = False
+            self._last_click = None
 
     def toggle_pause(self) -> None:
         if self.paused:
@@ -80,12 +94,16 @@ class RecordingSession:
     def stop(self) -> list[SimStep]:
         if self.stopped:
             return list(self.steps)
-        if self._type_buffer:
-            shot, geometry = self._grab()
-            self._emit_type_step(shot, geometry, self._save_shot(shot))
+        if self.paused:
+            self._type_buffer = []
+        elif self._type_buffer:
+            self._flush_type_buffer(allow_grab=True)
         self.stopped = True
         self.paused = False
         self._sync_overlay()
+        callback = self.on_stopped
+        if callable(callback):
+            callback()
         return list(self.steps)
 
     def handle_mouse_down(
@@ -97,6 +115,9 @@ class RecordingSession:
     ) -> None:
         if self.stopped or self.paused:
             return
+        if self.overlay is not None and hasattr(self.overlay, "contains_point"):
+            if self.overlay.contains_point(x, y):
+                return
         button = (button or "left").lower()
         if button not in ("left", "right"):
             return
@@ -133,7 +154,7 @@ class RecordingSession:
             height=self.config.hotspot_h,
         )
         if self.config.snap_to_uia:
-            hotspot = snap_hotspot_to_element(x, y, hotspot)
+            hotspot = snap_hotspot_to_element(x, y, hotspot, geometry)
         action = "right_click" if button == "right" else "click"
         suggestion = "Right-click here" if action == "right_click" else "Click here"
         self._append_step(
@@ -165,13 +186,13 @@ class RecordingSession:
             return
         if token in ("ctrl", "shift", "alt", "cmd"):
             return
-        if token == "backspace":
+        shortcut = bool(mods - {"shift"})
+        if token == "backspace" and not shortcut:
             if self._type_buffer:
                 self._type_buffer.pop()
             return
 
-        shortcut = bool(mods - {"shift"})
-        if token in KEY_STEP_NAMES or shortcut:
+        if token in KEY_STEP_NAMES or token in NAV_KEYS or shortcut or (token == "backspace" and shortcut):
             shot, geometry = self._grab()
             screenshot = self._save_shot(shot)
             if self._type_buffer:
@@ -248,7 +269,7 @@ class RecordingSession:
 
     def _save_shot(self, shot) -> str:
         self._shot_index += 1
-        name = f"rec-{self._shot_index:03d}.png"
+        name = f"rec-{uuid.uuid4().hex[:12]}.png"
         dest = Path(self.config.media_dir) / name
         shot.save(dest)
         probe = self.probe if self.probe is not None else WindowProbe()
@@ -287,6 +308,37 @@ class RecordingSession:
             self.overlay.set_step_count(len(self.steps))
 
 
+    def _flush_type_buffer(self, *, allow_grab: bool) -> None:
+        if not self._type_buffer:
+            return
+        if self.steps and not allow_grab:
+            last = self.steps[-1]
+            self._emit_type_on_screenshot(last.screenshot, last.hotspot)
+            return
+        if self.steps and self._last_shot_meta.get("path"):
+            last = self.steps[-1]
+            self._emit_type_on_screenshot(last.screenshot, last.hotspot)
+            return
+        if not allow_grab:
+            self._type_buffer = []
+            return
+        shot, geometry = self._grab()
+        self._emit_type_step(shot, geometry, self._save_shot(shot))
+
+    def _emit_type_on_screenshot(self, screenshot: str, hotspot: Rect) -> None:
+        text = "".join(self._type_buffer)
+        self._type_buffer = []
+        if not text:
+            return
+        self._append_step(
+            screenshot=screenshot,
+            hotspot=Rect.from_dict(hotspot.to_dict()),
+            action="type",
+            accepted_answers=[text],
+            suggestion=f"Type {text}",
+        )
+
+
 def _center_hotspot(shot, config: SessionConfig) -> Rect:
     return hotspot_around(
         shot.width / 2.0,
@@ -299,10 +351,14 @@ def _center_hotspot(shot, config: SessionConfig) -> Rect:
 
 
 def _key_label(token: str, char: str | None, mods: frozenset[str]) -> str:
-    if token in KEY_STEP_NAMES and not (mods - {"shift"}):
-        return KEY_STEP_NAMES[token]
     parts = [name.capitalize() if name != "cmd" else "Cmd" for name in MODIFIER_ORDER if name in mods]
-    if token == "space":
+    if token in KEY_STEP_NAMES:
+        key_name = KEY_STEP_NAMES[token]
+    elif token in NAV_KEYS:
+        key_name = NAV_KEYS[token]
+    elif token == "backspace":
+        key_name = "Backspace"
+    elif token == "space":
         key_name = "Space"
     elif len(token) == 1:
         key_name = token.upper()

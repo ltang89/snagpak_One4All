@@ -551,6 +551,10 @@ def mask_applies_to_step(sim: Block, mask: SimMask, step: SimStep) -> bool:
     ids = [item.id for item in sim.steps]
     if step.id not in ids:
         return False
+    if mask.from_step and mask.from_step not in ids:
+        return False
+    if mask.to_step and mask.to_step not in ids:
+        return False
     start = ids.index(mask.from_step) if mask.from_step else 0
     end = ids.index(mask.to_step) if mask.to_step else len(ids) - 1
     if start > end:

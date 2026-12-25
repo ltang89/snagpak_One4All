@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import tempfile
+import shutil
 import webbrowser
 import zipfile
 from pathlib import Path
@@ -11,9 +11,12 @@ from elearn.export import export_web
 
 
 def open_course_preview(course_dir: str | Path) -> Path:
-    """Export *course_dir* as a web package, unzip it, and open the player."""
+    """Export *course_dir* as a web package inside the course folder and open it."""
     course_dir = Path(course_dir)
-    staging = Path(tempfile.mkdtemp(prefix="one4all-sim-preview-"))
+    staging = course_dir / ".preview"
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True, exist_ok=True)
     zip_path = staging / "course.zip"
     export_web(course_dir, zip_path)
     player_dir = staging / "player"

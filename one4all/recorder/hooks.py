@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Callable, Protocol
+
+log = logging.getLogger(__name__)
+
+_VK_LETTERS = {code: chr(code).lower() for code in range(65, 91)}
+_VK_DIGITS = {code: chr(code) for code in range(48, 58)}
 
 
 class InputHooks(Protocol):
@@ -18,9 +24,11 @@ class PynputHooks:
         *,
         on_mouse_down: Callable,
         on_key: Callable,
+        on_error: Callable | None = None,
     ):
         self._on_mouse_down = on_mouse_down
         self._on_key = on_key
+        self._on_error = on_error
         self._mouse = None
         self._keyboard = None
         self._pressed: set[str] = set()
@@ -32,31 +40,56 @@ class PynputHooks:
             if not pressed:
                 return
             name = str(button).split(".")[-1].lower()
-            self._on_mouse_down(float(x), float(y), name)
+            self._safe(lambda: self._on_mouse_down(float(x), float(y), name))
 
         def on_press(key):
-            token, char, modifiers = _normalize_pynput_key(key, self._pressed)
-            if token in ("ctrl", "shift", "alt", "cmd"):
-                self._pressed.add(token)
-                return
-            self._on_key(token, char, tuple(sorted(self._pressed)))
+            def _handle():
+                token, char, modifiers = _normalize_pynput_key(key, self._pressed)
+                if token in ("ctrl", "shift", "alt", "cmd"):
+                    self._pressed.add(token)
+                    return
+                self._on_key(token, char, tuple(sorted(self._pressed)))
+
+            self._safe(_handle)
 
         def on_release(key):
-            token, _char, _modifiers = _normalize_pynput_key(key, self._pressed)
-            self._pressed.discard(token)
+            def _handle():
+                token, _char, _modifiers = _normalize_pynput_key(key, self._pressed)
+                self._pressed.discard(token)
+
+            self._safe(_handle)
 
         self._mouse = mouse.Listener(on_click=on_click)
         self._keyboard = keyboard.Listener(on_press=on_press, on_release=on_release)
-        self._mouse.start()
-        self._keyboard.start()
+        try:
+            self._mouse.start()
+            self._keyboard.start()
+        except Exception:
+            self.stop()
+            raise
 
     def stop(self) -> None:
-        for listener in (self._mouse, self._keyboard):
-            if listener is not None:
+        for attr in ("_mouse", "_keyboard"):
+            listener = getattr(self, attr)
+            if listener is None:
+                continue
+            try:
                 listener.stop()
-        self._mouse = None
-        self._keyboard = None
+            except Exception:
+                log.exception("Failed to stop recorder %s listener", attr)
+            setattr(self, attr, None)
         self._pressed.clear()
+
+    def _safe(self, fn) -> None:
+        try:
+            fn()
+        except Exception:
+            log.exception("Recorder hook callback failed")
+            if self._on_error is not None:
+                try:
+                    self._on_error()
+                except Exception:
+                    log.exception("Recorder error handler failed")
 
 
 def _normalize_pynput_key(key, pressed: set[str]) -> tuple[str, str | None, tuple[str, ...]]:
@@ -65,10 +98,18 @@ def _normalize_pynput_key(key, pressed: set[str]) -> tuple[str, str | None, tupl
     modifiers = tuple(sorted(pressed))
     if isinstance(key, KeyCode):
         char = key.char
-        if char:
-            return char.lower() if len(char) == 1 and char.isalpha() else char, char, modifiers
-        if key.vk is not None:
-            return f"vk{key.vk}", None, modifiers
+        vk = key.vk
+        letter = _letter_from_keycode(char, vk)
+        if letter:
+            return letter, letter, modifiers
+        if char and char.isprintable():
+            token = char.lower() if len(char) == 1 and char.isalpha() else char
+            return token, char, modifiers
+        if vk is not None:
+            mapped = _VK_DIGITS.get(vk)
+            if mapped:
+                return mapped, mapped, modifiers
+            return f"vk{vk}", None, modifiers
         return "unknown", None, modifiers
     if isinstance(key, Key):
         name = key.name or str(key)
@@ -92,6 +133,13 @@ def _normalize_pynput_key(key, pressed: set[str]) -> tuple[str, str | None, tupl
             "escape": "esc",
             "backspace": "backspace",
             "space": "space",
+            "left": "left",
+            "right": "right",
+            "up": "up",
+            "down": "down",
+            "home": "home",
+            "end": "end",
+            "delete": "delete",
             "f8": "f8",
             "f9": "f9",
         }
@@ -99,3 +147,15 @@ def _normalize_pynput_key(key, pressed: set[str]) -> tuple[str, str | None, tupl
         char = " " if token == "space" else None
         return token, char, modifiers
     return str(key), None, modifiers
+
+
+def _letter_from_keycode(char: str | None, vk: int | None) -> str | None:
+    if char and len(char) == 1:
+        code = ord(char)
+        if 1 <= code <= 26:
+            return chr(ord("a") + code - 1)
+        if char.isalpha():
+            return char.lower()
+    if vk in _VK_LETTERS:
+        return _VK_LETTERS[vk]
+    return None

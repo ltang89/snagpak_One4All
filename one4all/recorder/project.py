@@ -71,8 +71,8 @@ def _copy_step_media(session: RecordingSession, screenshot: str, media_dir: Path
         shutil.copy2(src, dest)
     elif not dest.is_file() and src.is_file():
         shutil.copy2(src, dest)
-    sidecar_src = src.with_suffix(".json")
-    sidecar_dest = dest.with_suffix(".json")
-    if sidecar_src.is_file() and sidecar_src.resolve() != sidecar_dest.resolve():
-        shutil.copy2(sidecar_src, sidecar_dest)
+    for sidecar_src in src.parent.glob(f"{src.stem}*.json"):
+        sidecar_dest = media_dir / sidecar_src.name
+        if sidecar_src.is_file() and sidecar_src.resolve() != sidecar_dest.resolve():
+            shutil.copy2(sidecar_src, sidecar_dest)
     return f"media/{name}"

@@ -21,6 +21,22 @@ from .library import Library
 from .library_view import LibrarySidebarPanel, LibraryView
 from .settings_dialog import SettingsDialog
 
+
+def _rmtree_if_empty_course(course_dir) -> None:
+    from pathlib import Path
+    import shutil
+
+    path = Path(course_dir)
+    if not path.exists():
+        return
+    leftover = [p for p in path.rglob("*") if p.is_file()]
+    if leftover:
+        return
+    shutil.rmtree(path, ignore_errors=True)
+    parent = path.parent
+    if parent.is_dir() and not any(parent.iterdir()):
+        parent.rmdir()
+
 STYLE = """
 QMainWindow, QWidget { font-size: 10pt; }
 QToolBar#CaptureBar { background: #1f3b57; border: 0; padding: 4px 6px; spacing: 4px; }
@@ -307,7 +323,6 @@ class MainWindow(QMainWindow):
         stamp = __import__("datetime").datetime.now().strftime("%Y%m%d-%H%M%S")
         course_dir = data_dir() / "courses" / f"recorded-{stamp}"
         media_dir = course_dir / "media"
-        media_dir.mkdir(parents=True, exist_ok=True)
         control = RecordingControl()
         overlay = ThreadSafeOverlay(control)
         engine = RecorderEngine(
@@ -317,14 +332,21 @@ class MainWindow(QMainWindow):
         )
         control.bind(on_pause=self._toggle_record_pause, on_stop=self._finish_recording)
         try:
+            media_dir.mkdir(parents=True, exist_ok=True)
             engine.start()
         except RecorderUnsupported as exc:
             QMessageBox.warning(self, "Record simulation", str(exc))
             control.close_control()
+            _rmtree_if_empty_course(course_dir)
             return
         except Exception as exc:
             QMessageBox.warning(self, "Record simulation", f"Could not start recording: {exc}")
             control.close_control()
+            try:
+                engine.stop()
+            except Exception:
+                pass
+            _rmtree_if_empty_course(course_dir)
             return
         self._recorder = engine
         self._record_control = control
@@ -698,8 +720,25 @@ class MainWindow(QMainWindow):
             self.add_capture(img, title=Path(path).stem, source="file", action="editor")
 
     def closeEvent(self, e):
+        self._shutdown_recorder()
         if getattr(self, "_win_hotkey", None) is not None:
             self._win_hotkey.unregister()
         self.editor.shutdown()
         self.settings.save()
         super().closeEvent(e)
+
+    def _shutdown_recorder(self) -> None:
+        poll = getattr(self, "_record_poll", None)
+        if poll is not None:
+            poll.stop()
+        engine = getattr(self, "_recorder", None)
+        if engine is not None:
+            try:
+                engine.stop()
+            except Exception:
+                pass
+            self._recorder = None
+        control = getattr(self, "_record_control", None)
+        if control is not None:
+            control.close_control()
+            self._record_control = None
