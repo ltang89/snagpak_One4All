@@ -1,2 +1,4 @@
 PySide6-Essentials>=6.4
 Pillow>=9.0
+pynput>=1.7
+mss>=9.0

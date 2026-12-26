@@ -84,6 +84,7 @@ parts:
       craftctl default
       install -d "${CRAFT_PART_INSTALL}/lib/one4all"
       cp -r one4all "${CRAFT_PART_INSTALL}/lib/one4all/"
+      cp -r elearn "${CRAFT_PART_INSTALL}/lib/one4all/"
       find "${CRAFT_PART_INSTALL}/lib/one4all" -name __pycache__ -type d -prune -exec rm -rf {} +
       python3 -m pip install --no-cache-dir --target="${CRAFT_PART_INSTALL}/lib/python3/site-packages" -r requirements.txt
       install -Dm755 snap/local/one4all-launch "${CRAFT_PART_INSTALL}/bin/one4all-launch"
