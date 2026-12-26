@@ -89,6 +89,31 @@ def remove_option(question: QuizQuestion, option_id: str) -> None:
 
 
 # ---------------------------------------------------------------- simulation steps
+def blank_screenshot(media_dir: Path, width: int = 960, height: int = 600) -> str:
+    """Write a plain placeholder screen and return its course-relative path."""
+    from PIL import Image, ImageDraw
+
+    media_dir.mkdir(parents=True, exist_ok=True)
+    name = f"blank-{uuid.uuid4().hex[:8]}.png"
+    image = Image.new("RGB", (width, height), "#f5f7fa")
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((0, 0, width, 56), fill="#1f3b57")
+    draw.text((24, 18), "Add a screenshot for this step", fill="white")
+    image.save(media_dir / name)
+    return f"media/{name}"
+
+
+def blank_step(media_dir: Path) -> SimStep:
+    return SimStep(
+        id=new_id("step"),
+        screenshot=blank_screenshot(media_dir),
+        hotspot=Rect(40, 80, 160, 48),
+        action="click",
+        caption="Click the highlighted area.",
+        hint="Use the highlighted area.",
+    )
+
+
 def recorded_steps(session) -> list[SimStep]:
     """Copy a recording's steps, using its suggested captions."""
     steps = [SimStep.from_dict(step.to_dict()) for step in session.steps]

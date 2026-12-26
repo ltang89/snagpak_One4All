@@ -38,10 +38,16 @@ class LessonOutline(QWidget):
         row.addWidget(add_lesson)
         row.addWidget(rename)
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("Lessons"))
+        lessons_label = QLabel("Lessons")
+        lessons_label.setObjectName("SectionLabel")
+        blocks_label = QLabel("Blocks")
+        blocks_label.setObjectName("SectionLabel")
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        layout.addWidget(lessons_label)
         layout.addWidget(self.lessons, 1)
         layout.addLayout(row)
-        layout.addWidget(QLabel("Blocks"))
+        layout.addWidget(blocks_label)
         layout.addWidget(self.blocks, 2)
 
     @property
@@ -54,6 +60,7 @@ class LessonOutline(QWidget):
         self.lessons.clear()
         self.blocks.clear()
         if document is None:
+            self.lessons.addItem("No course open")
             self._loading = False
             return
         for lesson in document.course.lessons:

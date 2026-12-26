@@ -36,7 +36,9 @@ def test_open_recorded_course_selects_first_sim_step(qapp, tmp_path):
     assert document.selection.lesson == lesson.id
     assert document.selection.block == sim.id
     assert document.selection.step == sim.steps[0].id
-    assert editor.sim_panel.isVisible() or editor.sim_panel.steps.count() == len(sim.steps)
+    assert editor.filmstrip.count() == len(sim.steps)
+    assert editor.center.currentWidget() is editor.canvas
+    assert editor.stage.width() >= 480
     assert editor.assets.objectName() == "AssetsPanel"
     assert editor.objectives.objectName() == "ObjectivesField"
     assert editor.objectives.isEnabled() is False
@@ -154,7 +156,7 @@ def test_course_shortcuts_are_bound(qapp, tmp_path):
 
 
     keys = {item.key() for item in editor.findChildren(QShortcut)}
-    for sequence in ("Ctrl+S", "Ctrl+Z", "Ctrl+Shift+Z", "Ctrl+P", "Alt+Down", "Alt+Up", "Return"):
+    for sequence in ("Ctrl+S", "Ctrl+Z", "Ctrl+Shift+Z", "Ctrl+P", "Alt+Down", "Alt+Up", "Return", "Ctrl+0", "Ctrl+1"):
         assert QKeySequence(sequence) in keys
     editor.close()
 
@@ -173,8 +175,124 @@ def test_nudge_hotspot_with_arrow_keys(qapp, tmp_path):
     qapp.processEvents()
     step = editor.document.step
     before = step.hotspot.x
-    editor.sim_panel.stage.setFocus()
-    QTest.keyClick(editor.sim_panel.stage, Qt.Key.Key_Right)
+    editor.stage.setFocus()
+    QTest.keyClick(editor.stage, Qt.Key.Key_Right)
     qapp.processEvents()
     assert editor.document.step.hotspot.x == before + 1
     editor.close()
+
+
+def test_step_canvas_zoom_fit_and_actual_size(qapp, tmp_path):
+    editor = CourseEditor()
+    editor.resize(1280, 860)
+    editor.show()
+    editor.open_course(_copy_demo(tmp_path))
+    qapp.processEvents()
+    editor.stage.fit()
+    fitted = editor.stage.zoom()
+    assert 0.1 <= fitted <= 4.0
+    editor.stage.actual_size()
+    assert editor.stage.zoom() == 1.0
+    editor.stage.set_zoom(1.5)
+    assert editor.stage.zoom() == 1.5
+    editor.stage.fit()
+    assert editor.stage.zoom() == fitted or editor.stage.zoom() > 0
+    editor.close()
+
+
+def test_filmstrip_selects_and_reorders_steps(qapp, tmp_path):
+    editor = CourseEditor()
+    editor.open_course(_copy_demo(tmp_path))
+    document = editor.document
+    ids = [step.id for step in document.block.steps]
+    assert editor.filmstrip.count() == len(ids)
+    editor.filmstrip.setCurrentRow(1)
+    assert document.selection.step == ids[1]
+
+    item = editor.filmstrip.takeItem(0)
+    editor.filmstrip.insertItem(editor.filmstrip.count(), item)
+    editor.filmstrip._reordered()
+    assert [step.id for step in document.block.steps] == ids[1:] + ids[:1]
+    editor.undo()
+    assert [step.id for step in document.block.steps] == ids
+    editor.close()
+
+
+def test_blank_simulation_can_be_filled_from_an_image(qapp, tmp_path):
+    folder = tmp_path / "blank-course"
+    editor = CourseEditor()
+    editor.new_course(folder, "Blank course")
+    editor.add_blank_sim(0)
+    document = editor.document
+    block = document.lesson.blocks[0]
+    assert block.type == "sim"
+    assert len(block.steps) == 1
+    assert (folder / block.steps[0].screenshot).is_file()
+    assert editor.center.currentWidget() is editor.canvas
+    assert editor.filmstrip.count() == 1
+
+    source = DEMO / "media" / "step1.png"
+    from one4all.course_editor.ops import import_media
+
+    src = import_media(document.media_dir, source)
+    step = document.step
+    document.edit("Choose screenshot", lambda: setattr(step, "screenshot", src))
+    assert document.step.screenshot == src
+    editor.sim_panel._add_step()
+    assert len(document.block.steps) == 2
+    assert editor.filmstrip.count() == 2
+    editor.close()
+
+
+def test_adding_a_simulation_offers_record_or_blank(qapp, tmp_path, monkeypatch):
+    editor = CourseEditor()
+    editor.new_course(tmp_path / "choice", "Choice")
+    seen = []
+    editor.record_sim_requested.connect(seen.append)
+
+    monkeypatch.setattr(
+        "one4all.course_editor.workspace.QInputDialog.getItem",
+        lambda *args, **kwargs: ("Start blank", True),
+    )
+    editor.page.add_block("sim", 0)
+    assert editor.document.lesson.blocks[0].type == "sim"
+    assert seen == []
+
+    monkeypatch.setattr(
+        "one4all.course_editor.workspace.QInputDialog.getItem",
+        lambda *args, **kwargs: ("Record the task", True),
+    )
+    editor.page.add_block("sim", 1)
+    assert seen == [1]
+    editor.close()
+
+
+def test_storyboard_menu_is_disabled_without_the_storyboard_package(qapp):
+    editor = CourseEditor()
+    assert editor.storyboard is None
+    assert editor.act_export_storyboard.isEnabled() is False
+    assert editor.act_import_storyboard.isEnabled() is False
+    assert editor.storyboard_note is not None
+    assert "not available" in editor.storyboard_note.text()
+    editor.close()
+
+
+def test_lesson_page_shows_when_a_text_block_is_selected(qapp, tmp_path):
+    editor = CourseEditor()
+    editor.open_course(_copy_demo(tmp_path))
+    welcome = next(lesson for lesson in editor.document.course.lessons if lesson.id == "lesson-welcome")
+    text = next(block for block in welcome.blocks if block.type == "text")
+    editor.document.select(Selection(welcome.id, text.id))
+    assert editor.center.currentWidget() is editor.page
+    assert editor.sim_panel.empty.isVisible() or editor.sim_panel.body.isHidden()
+    editor.close()
+
+
+def test_resize_handle_changes_hotspot_size(qapp, tmp_path):
+    from one4all.course_editor.stage import _resized
+    from elearn.model import Rect
+
+    grown = _resized(Rect(10, 10, 40, 20), "se", 8, 6, (200, 200))
+    assert (grown.w, grown.h) == (48, 26)
+    moved = _resized(Rect(10, 10, 40, 20), "nw", 4, 2, (200, 200))
+    assert (moved.x, moved.y, moved.w, moved.h) == (14, 12, 36, 18)

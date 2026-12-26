@@ -1,4 +1,4 @@
-"""Right-hand simulation step settings."""
+"""Simulation step settings beside the large step canvas."""
 
 from __future__ import annotations
 
@@ -6,23 +6,23 @@ from elearn.model import SIM_ACTIONS, Mask, SimMask
 from one4all.course_editor.ops import (
     HOTSPOT,
     add_mask,
+    blank_step,
     delete_steps,
     fit_rect,
+    import_media,
     parse_answers,
     regions,
     remove_mask,
-    reorder_steps,
     set_action,
     set_every_step,
     set_mask_hidden,
     set_region,
 )
-from one4all.course_editor.stage import StepStage
 from one4all.qt import Qt, Signal
 from one4all.qt import (
-    QAbstractItemView,
     QCheckBox,
     QComboBox,
+    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -45,24 +45,21 @@ ACTION_LABELS = {
 
 
 class SimPanel(QWidget):
-    """Storyline-style settings for the selected simulation step."""
+    """Caption, action, answers, and masks for the selected step."""
 
     status = Signal(str)
     replace_requested = Signal()
     rerecord_requested = Signal(str, str)
 
-    def __init__(self, document_holder, parent=None):
+    def __init__(self, document_holder, stage, filmstrip, parent=None):
         super().__init__(parent)
         self.setObjectName("SimPanel")
+        self.setMinimumWidth(280)
+        self.setMaximumWidth(360)
         self._holder = document_holder
+        self.stage = stage
+        self.filmstrip = filmstrip
         self._loading = False
-        self.stage = StepStage()
-        self.steps = QListWidget()
-        self.steps.setObjectName("StepList")
-        self.steps.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
-        self.steps.setDefaultDropAction(Qt.DropAction.MoveAction)
-        self.steps.currentRowChanged.connect(self._step_row_changed)
-        self.steps.model().rowsMoved.connect(self._steps_reordered)
 
         self.action = QComboBox()
         for action in SIM_ACTIONS:
@@ -79,7 +76,8 @@ class SimPanel(QWidget):
         self.hint.textEdited.connect(self._hint_edited)
         self.answers = QPlainTextEdit()
         self.answers.setObjectName("StepAnswers")
-        self.answers.setPlaceholderText("One accepted answer per line. Matching ignores case and extra spaces.")
+        self.answers.setPlaceholderText("One accepted answer per line")
+        self.answers.setMaximumHeight(72)
         self.answers.textChanged.connect(self._answers_changed)
         self.field_name = QLineEdit()
         self.field_name.setObjectName("StepFieldName")
@@ -87,10 +85,11 @@ class SimPanel(QWidget):
 
         self.mask_list = QListWidget()
         self.mask_list.setObjectName("MaskList")
+        self.mask_list.setMaximumHeight(88)
         self.mask_list.currentRowChanged.connect(self._mask_row_changed)
-        self.every_step = QCheckBox("Apply on every step")
+        self.every_step = QCheckBox("Show on every step")
         self.every_step.toggled.connect(self._every_step_toggled)
-        self.hidden_here = QCheckBox("Hide this mask on this step")
+        self.hidden_here = QCheckBox("Hide on this step")
         self.hidden_here.toggled.connect(self._hidden_toggled)
         self.style = QComboBox()
         self.style.addItem("Blur", "blur")
@@ -98,6 +97,7 @@ class SimPanel(QWidget):
         self.style.currentIndexChanged.connect(self._style_changed)
 
         form = QFormLayout()
+        form.setSpacing(8)
         form.addRow("Action", self.action)
         form.addRow("Key", self.key)
         form.addRow("Caption", self.caption)
@@ -105,11 +105,21 @@ class SimPanel(QWidget):
         form.addRow("Field name", self.field_name)
         form.addRow("Accepted answers", self.answers)
 
+        step_buttons = QHBoxLayout()
+        choose = QPushButton("Choose image")
+        choose.setObjectName("ChooseStepImage")
+        choose.clicked.connect(self._choose_image)
+        add_step = QPushButton("Add step")
+        add_step.setObjectName("AddStep")
+        add_step.clicked.connect(self._add_step)
+        step_buttons.addWidget(choose)
+        step_buttons.addWidget(add_step)
+
         buttons = QHBoxLayout()
         self.replace_btn = QPushButton("Replace screen")
         self.replace_btn.setObjectName("ReplaceScreen")
         self.replace_btn.clicked.connect(self.replace_requested.emit)
-        self.rerecord_btn = QPushButton("Re-record range")
+        self.rerecord_btn = QPushButton("Re-record")
         self.rerecord_btn.setObjectName("RerecordRange")
         self.rerecord_btn.clicked.connect(self._rerecord)
         self.delete_btn = QPushButton("Delete step")
@@ -126,19 +136,34 @@ class SimPanel(QWidget):
         mask_buttons.addWidget(add_mask_btn)
         mask_buttons.addWidget(remove_mask_btn)
 
+        self.empty = QLabel("Select a simulation step to set its action, caption, and masks.")
+        self.empty.setObjectName("EmptyState")
+        self.empty.setWordWrap(True)
+        self.body = QWidget()
+        body = QVBoxLayout(self.body)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(8)
+        heading = QLabel("Step settings")
+        heading.setObjectName("PanelHeading")
+        body.addWidget(heading)
+        body.addLayout(form)
+        body.addLayout(step_buttons)
+        masks_label = QLabel("Masks")
+        masks_label.setObjectName("SectionLabel")
+        body.addWidget(masks_label)
+        body.addWidget(self.mask_list)
+        body.addWidget(self.style)
+        body.addWidget(self.every_step)
+        body.addWidget(self.hidden_here)
+        body.addLayout(mask_buttons)
+        body.addStretch()
+        body.addLayout(buttons)
+
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("Steps"))
-        self.steps.setMaximumHeight(140)
-        layout.addWidget(self.steps)
-        layout.addWidget(self.stage, 1)
-        layout.addLayout(form)
-        layout.addWidget(QLabel("Masks"))
-        layout.addWidget(self.mask_list)
-        layout.addWidget(self.style)
-        layout.addWidget(self.every_step)
-        layout.addWidget(self.hidden_here)
-        layout.addLayout(mask_buttons)
-        layout.addLayout(buttons)
+        layout.setContentsMargins(12, 8, 8, 8)
+        layout.setSpacing(8)
+        layout.addWidget(self.empty)
+        layout.addWidget(self.body, 1)
 
         self.stage.region_committed.connect(self._region_committed)
         self.stage.region_selected.connect(self._region_selected)
@@ -150,21 +175,10 @@ class SimPanel(QWidget):
     def refresh(self) -> None:
         document = self.document
         sim = document.block if document and document.block and document.block.type == "sim" else None
-        self.setVisible(sim is not None)
+        self.empty.setVisible(sim is None)
+        self.body.setVisible(sim is not None)
         if sim is None:
             return
-        self._loading = True
-        current = document.selection.step
-        self.steps.clear()
-        for index, step in enumerate(sim.steps, start=1):
-            item = QListWidgetItem(f"{index}. {step.caption or step.action}")
-            item.setData(Qt.ItemDataRole.UserRole, step.id)
-            self.steps.addItem(item)
-            if step.id == current:
-                self.steps.setCurrentItem(item)
-        if self.steps.currentRow() < 0 and self.steps.count():
-            self.steps.setCurrentRow(0)
-        self._loading = False
         self._load_step()
 
     def focus_caption(self) -> None:
@@ -172,22 +186,7 @@ class SimPanel(QWidget):
         self.caption.selectAll()
 
     def select_relative_step(self, delta: int) -> None:
-        row = self.steps.currentRow() + delta
-        if 0 <= row < self.steps.count():
-            self.steps.setCurrentRow(row)
-
-    def _step_row_changed(self, row: int) -> None:
-        if self._loading or row < 0 or self.document is None:
-            return
-        step_id = self.steps.item(row).data(Qt.ItemDataRole.UserRole)
-        self.document.select_step(step_id)
-
-    def _steps_reordered(self, *_args) -> None:
-        if self._loading or self.document is None or self.document.block is None:
-            return
-        ids = [self.steps.item(row).data(Qt.ItemDataRole.UserRole) for row in range(self.steps.count())]
-        sim = self.document.block
-        self.document.edit("Reorder steps", lambda: reorder_steps(sim, ids))
+        self.filmstrip.select_relative(delta)
 
     def _load_step(self) -> None:
         document = self.document
@@ -255,7 +254,9 @@ class SimPanel(QWidget):
         self.hidden_here.setEnabled(False)
         if not is_mask:
             return
-        region = regions(document.block, document.step)[key]
+        region = regions(document.block, document.step).get(key)
+        if region is None:
+            return
         self._loading = True
         self.every_step.setChecked(isinstance(region, SimMask))
         self.style.setCurrentIndex(max(0, self.style.findData(region.style)))
@@ -322,6 +323,31 @@ class SimPanel(QWidget):
         answers = parse_answers(self.answers.toPlainText())
         self.document.edit("Edit answers", lambda: setattr(step, "accepted_answers", answers), merge=f"answers:{step.id}")
 
+    def _choose_image(self) -> None:
+        document = self.document
+        step = document.step if document else None
+        if step is None:
+            return
+        path, _ = QFileDialog.getOpenFileName(self, "Choose screenshot", "", "Images (*.png *.jpg *.jpeg *.webp)")
+        if not path:
+            return
+        src = import_media(document.media_dir, path)
+        document.edit("Choose screenshot", lambda: setattr(step, "screenshot", src))
+
+    def _add_step(self) -> None:
+        document = self.document
+        sim = document.block if document else None
+        if sim is None or sim.type != "sim":
+            return
+        step = blank_step(document.media_dir)
+        from one4all.course_editor.document import Selection
+
+        document.edit(
+            "Add step",
+            lambda: sim.steps.append(step),
+            select=Selection(document.lesson.id, sim.id, step.id),
+        )
+
     def _add_mask(self) -> None:
         document = self.document
         step = document.step
@@ -329,11 +355,7 @@ class SimPanel(QWidget):
         if step is None:
             return
         rect = fit_rect(step.hotspot.x, step.hotspot.y, max(24, step.hotspot.w), max(16, step.hotspot.h), self.stage._bounds())
-
-        def change():
-            add_mask(sim, step, rect, every_step=False)
-
-        document.edit("Add mask", change)
+        document.edit("Add mask", lambda: add_mask(sim, step, rect, every_step=False))
 
     def _remove_mask(self) -> None:
         document = self.document
@@ -353,13 +375,11 @@ class SimPanel(QWidget):
             return
         step = self.document.step
         sim = self.document.block
-        document = self.document
 
         def change():
-            document_key = set_every_step(sim, step, key, checked)
-            self.stage.select_region(document_key)
+            self.stage.select_region(set_every_step(sim, step, key, checked))
 
-        document.edit("Change mask scope", change)
+        self.document.edit("Change mask scope", change)
 
     def _hidden_toggled(self, checked: bool) -> None:
         if self._loading or self.document is None or self.document.step is None:

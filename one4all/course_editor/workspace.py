@@ -7,23 +7,28 @@ from pathlib import Path
 from elearn.export import export_cmi5, export_scorm12, export_scorm2004, export_web
 from elearn.model import CourseValidationError, replace_step_range
 from one4all.course_editor.document import CourseDocument, Selection
+from one4all.course_editor.filmstrip import StepFilmstrip
 from one4all.course_editor.jobs import BackgroundJob
 from one4all.course_editor.lesson import LessonPage
-from one4all.course_editor.ops import adopt_recorded_media, new_block, unfinished
+from one4all.course_editor.ops import adopt_recorded_media, blank_step, new_block, unfinished
 from one4all.course_editor.outline import LessonOutline
 from one4all.course_editor.sim_panel import SimPanel
+from one4all.course_editor.stage import StepStage
 from one4all.qt import QKeySequence, Qt, Signal
 from one4all.qt import (
     QFileDialog,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMenu,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QShortcut,
     QSplitter,
+    QStackedWidget,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -36,6 +41,31 @@ EXPORTERS = {
     "cmi5": ("cmi5", export_cmi5),
     "web": ("Web zip", export_web),
 }
+
+THEME = """
+QWidget#CourseEditor { background: #f5f7fa; color: #202124; font-size: 10.5pt; }
+QLabel#LessonTitle { font-size: 18pt; font-weight: bold; color: #1f3b57; padding: 4px 0 8px 0; }
+QLabel#PanelHeading, QLabel#SectionLabel { color: #1f3b57; font-weight: bold; }
+QLabel#EmptyState { color: #5f6368; font-size: 11pt; padding: 24px; }
+QLineEdit, QPlainTextEdit, QTextEdit, QComboBox, QListWidget {
+    background: white; border: 1px solid #d0d7de; border-radius: 4px; padding: 4px;
+}
+QPushButton, QToolButton {
+    background: white; border: 1px solid #d0d7de; border-radius: 4px; padding: 5px 10px;
+}
+QPushButton:hover, QToolButton:hover { background: #e8f0fe; }
+QListWidget::item:selected { background: #d2e3fc; color: #202124; }
+QFrame { background: white; }
+"""
+
+
+def storyboard_api():
+    """Return storyboard export/import when that package is on this branch."""
+    try:
+        from elearn.storyboard import export_storyboard, import_storyboard
+    except ImportError:
+        return None
+    return export_storyboard, import_storyboard
 
 
 class _Holder:
@@ -54,52 +84,71 @@ class CourseEditor(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("CourseEditor")
+        self.setStyleSheet(THEME)
         self._holder = _Holder()
         self._job: BackgroundJob | None = None
         self._refreshing = False
         self._force_refresh = False
         self._view_key = None
+        self._fitted_step = ""
         self.preview_opener = open_course_preview
-        self.export_folder = ""
+        self.storyboard = storyboard_api()
 
         self.outline = LessonOutline(self._holder)
         self.page = LessonPage(self._holder)
-        self.sim_panel = SimPanel(self._holder)
-        self.page.record_sim_requested.connect(self.record_sim_requested.emit)
+        self.stage = StepStage()
+        self.filmstrip = StepFilmstrip(self._holder)
+        self.sim_panel = SimPanel(self._holder, self.stage, self.filmstrip)
+        self.page.sim_add_requested.connect(self._choose_sim_start)
         self.sim_panel.status.connect(self.status.emit)
         self.sim_panel.replace_requested.connect(self.replace_requested.emit)
         self.sim_panel.rerecord_requested.connect(self.rerecord_requested.emit)
+        self.stage.zoom_changed.connect(self._show_zoom)
 
         self.title = QLineEdit()
         self.title.setObjectName("CourseTitle")
+        self.title.setPlaceholderText("Course title")
         self.title.textEdited.connect(self._title_edited)
         self.objectives = QPlainTextEdit()
         self.objectives.setObjectName("ObjectivesField")
-        self.objectives.setPlaceholderText("Learning objectives will be saved here in a later pass.")
+        self.objectives.setPlaceholderText("Learning objectives are not available in this course yet.")
         self.objectives.setEnabled(False)
         self.objectives.setMaximumHeight(64)
-        self.assets = QLabel("Screenshot library\nThis panel will list shared screenshots once that library is wired in.")
+        self.assets = QLabel("Screenshots shared across courses will appear here.")
         self.assets.setObjectName("AssetsPanel")
         self.assets.setWordWrap(True)
         self.assets.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         side = QWidget()
         side_layout = QVBoxLayout(side)
-        side_layout.setContentsMargins(0, 0, 0, 0)
+        side_layout.setContentsMargins(0, 0, 8, 0)
+        side_layout.setSpacing(8)
         side_layout.addWidget(self.outline, 2)
-        side_layout.addWidget(QLabel("Learning objectives"))
+        objectives_label = QLabel("Learning objectives")
+        objectives_label.setObjectName("SectionLabel")
+        side_layout.addWidget(objectives_label)
         side_layout.addWidget(self.objectives)
+        assets_label = QLabel("Screenshot library")
+        assets_label.setObjectName("SectionLabel")
+        side_layout.addWidget(assets_label)
         side_layout.addWidget(self.assets, 1)
+
+        self.canvas = self._build_canvas()
+        self.center = QStackedWidget()
+        self.center.addWidget(self.page)
+        self.center.addWidget(self.canvas)
 
         split = QSplitter()
         split.addWidget(side)
-        split.addWidget(self.page)
+        split.addWidget(self.center)
         split.addWidget(self.sim_panel)
         split.setStretchFactor(1, 1)
-        split.setSizes([200, 560, 520])
+        split.setSizes([210, 860, 320])
+        self.split = split
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(8)
         layout.addLayout(self._toolbar())
         layout.addWidget(self.title)
         layout.addWidget(split, 1)
@@ -161,13 +210,29 @@ class CourseEditor(QWidget):
             return
         if dest is None:
             label = EXPORTERS[kind][0]
-            dest, _ = QFileDialog.getSaveFileName(self, f"Export {label}", f"{self.document.course.id}-{kind}.zip", "Zip (*.zip)")
+            dest, _ = QFileDialog.getSaveFileName(
+                self, f"Export {label}", f"{self.document.course.id}-{kind}.zip", "Zip (*.zip)"
+            )
             if not dest:
                 return
         folder = self.document.folder
         exporter = EXPORTERS[kind][1]
         target = Path(dest)
         self._run_job(lambda: exporter(folder, target), f"Exported {target.name}")
+
+    def add_blank_sim(self, index: int | None = None) -> None:
+        document = self.document
+        if document is None:
+            return
+        step = blank_step(document.media_dir)
+        block = new_block("sim", title="Software simulation", steps=[step])
+        lesson = document.lesson
+        at = len(lesson.blocks) if index is None else index
+        document.edit(
+            "Add simulation",
+            lambda: lesson.blocks.insert(at, block),
+            select=Selection(lesson.id, block.id, step.id),
+        )
 
     def apply_recording(self, session, *, sim_id: str = "", from_step: str = "", to_step: str = "", index: int | None = None) -> None:
         document = self.document
@@ -229,12 +294,47 @@ class CourseEditor(QWidget):
             self._force_refresh = False
             self.outline.refresh()
             self.page.refresh()
+            self.filmstrip.refresh()
             self.sim_panel.refresh()
+            self._show_sim_canvas()
         finally:
             self._refreshing = False
 
+    def _build_canvas(self) -> QWidget:
+        canvas = QWidget()
+        canvas.setObjectName("SimCanvas")
+        layout = QVBoxLayout(canvas)
+        layout.setContentsMargins(0, 0, 8, 0)
+        layout.setSpacing(8)
+        tools = QHBoxLayout()
+        fit = QPushButton("Fit")
+        fit.setObjectName("ZoomFit")
+        fit.clicked.connect(self.stage.fit)
+        actual = QPushButton("100%")
+        actual.setObjectName("ZoomActual")
+        actual.clicked.connect(self.stage.actual_size)
+        self.zoom_label = QLabel("Fit")
+        self.zoom_label.setObjectName("ZoomLabel")
+        tools.addWidget(fit)
+        tools.addWidget(actual)
+        tools.addWidget(self.zoom_label)
+        tools.addStretch()
+        hint = QLabel("Drag the hotspot. Ctrl+wheel zooms. Arrow keys nudge.")
+        hint.setObjectName("EmptyState")
+        tools.addWidget(hint)
+        scroll = QScrollArea()
+        scroll.setObjectName("StageScroll")
+        scroll.setWidgetResizable(False)
+        scroll.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        scroll.setWidget(self.stage)
+        layout.addLayout(tools)
+        layout.addWidget(scroll, 1)
+        layout.addWidget(self.filmstrip)
+        return canvas
+
     def _toolbar(self) -> QHBoxLayout:
         row = QHBoxLayout()
+        row.setSpacing(6)
         for label, slot, name in (
             ("Open", self._open_dialog, "OpenCourse"),
             ("New", self._new_dialog, "NewCourse"),
@@ -258,6 +358,36 @@ class CourseEditor(QWidget):
             action.triggered.connect(lambda _checked=False, k=kind: self.export_course(k))
         export.setMenu(menu)
         row.addWidget(export)
+
+        course = QToolButton()
+        course.setObjectName("CourseMenu")
+        course.setText("Course")
+        course.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        course_menu = QMenu(course)
+        self.act_export_storyboard = course_menu.addAction("Export storyboard…")
+        self.act_export_storyboard.setObjectName("ExportStoryboard")
+        self.act_import_storyboard = course_menu.addAction("Import storyboard edits…")
+        self.act_import_storyboard.setObjectName("ImportStoryboard")
+        available = self.storyboard is not None
+        reason = "" if available else "Storyboard export is not available in this version."
+        for action in (self.act_export_storyboard, self.act_import_storyboard):
+            action.setEnabled(available)
+            action.setToolTip(reason)
+            action.setStatusTip(reason)
+        if not available:
+            course_menu.addSeparator()
+            note = course_menu.addAction(reason)
+            note.setEnabled(False)
+            note.setObjectName("StoryboardUnavailable")
+            self.storyboard_note = note
+        else:
+            self.storyboard_note = None
+        self.act_export_storyboard.triggered.connect(self._export_storyboard)
+        self.act_import_storyboard.triggered.connect(self._import_storyboard)
+        course.setMenu(course_menu)
+        if not available:
+            course.setToolTip(reason)
+        row.addWidget(course)
         row.addStretch()
         return row
 
@@ -272,11 +402,41 @@ class CourseEditor(QWidget):
             ("Alt+Up", lambda: self.sim_panel.select_relative_step(-1)),
             ("Return", self._edit_caption),
             ("Enter", self._edit_caption),
+            ("Ctrl+0", self.stage.fit),
+            ("Ctrl+1", self.stage.actual_size),
         )
         for sequence, slot in binds:
             shortcut = QShortcut(QKeySequence(sequence), self)
             shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
             shortcut.activated.connect(slot)
+
+    def _choose_sim_start(self, index: int) -> None:
+        choice, ok = QInputDialog.getItem(
+            self,
+            "Add software simulation",
+            "How should this simulation start?",
+            ["Record the task", "Start blank"],
+            0,
+            False,
+        )
+        if not ok:
+            return
+        if choice == "Start blank":
+            self.add_blank_sim(index)
+            return
+        self.record_sim_requested.emit(index)
+
+    def _show_sim_canvas(self) -> None:
+        document = self.document
+        sim_selected = bool(document and document.block and document.block.type == "sim" and document.step)
+        self.center.setCurrentWidget(self.canvas if sim_selected else self.page)
+        step_id = document.step.id if sim_selected else ""
+        if sim_selected and step_id != self._fitted_step:
+            self.stage.fit()
+        self._fitted_step = step_id
+
+    def _show_zoom(self, zoom: float) -> None:
+        self.zoom_label.setText(f"{round(zoom * 100)}%")
 
     def _edit_caption(self) -> None:
         if self.document is not None and self.document.step is not None:
@@ -297,6 +457,28 @@ class CourseEditor(QWidget):
         folder = QFileDialog.getExistingDirectory(self, "New course folder")
         if folder:
             self.new_course(folder)
+
+    def _export_storyboard(self) -> None:
+        if self.storyboard is None or self.document is None:
+            return
+        self.save()
+        dest, _ = QFileDialog.getSaveFileName(self, "Export storyboard", f"{self.document.course.id}-storyboard.docx", "Word (*.docx)")
+        if dest:
+            self.storyboard[0](self.document.folder, dest)
+            self.status.emit(f"Exported {Path(dest).name}")
+
+    def _import_storyboard(self) -> None:
+        if self.storyboard is None or self.document is None:
+            return
+        path, _ = QFileDialog.getOpenFileName(self, "Import storyboard edits", "", "Word (*.docx)")
+        if path:
+            report = self.storyboard[1](self.document.folder, path, apply=True)
+            folder = self.document.folder
+            document = CourseDocument.open(folder, self)
+            self._holder.document = document
+            document.changed.connect(self.refresh)
+            self.refresh()
+            self.status.emit(report.text() if hasattr(report, "text") else "Imported storyboard edits")
 
     def _ready_to_publish(self) -> bool:
         if self.document is None:
@@ -351,4 +533,6 @@ class CourseEditor(QWidget):
         self.title.clear()
         self.outline.refresh()
         self.page.refresh()
+        self.filmstrip.refresh()
         self.sim_panel.refresh()
+        self.center.setCurrentWidget(self.page)

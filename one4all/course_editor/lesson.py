@@ -45,7 +45,7 @@ ADD_KINDS = (
 class LessonPage(QScrollArea):
     """One lesson as a single scrolling page of blocks."""
 
-    record_sim_requested = Signal(int)
+    sim_add_requested = Signal(int)
 
     def __init__(self, holder, parent=None):
         super().__init__(parent)
@@ -73,12 +73,26 @@ class LessonPage(QScrollArea):
                 widget.deleteLater()
         document = self.document
         if document is None:
-            self._layout.addWidget(QLabel("Open a course to edit it."))
+            empty = QLabel("Open a course, or create a new one, to start building lessons.")
+            empty.setObjectName("EmptyState")
+            empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self._layout.addStretch()
+            self._layout.addWidget(empty)
+            self._layout.addStretch()
+            return
+        if not document.lesson.blocks:
+            heading = QLabel(document.lesson.title)
+            heading.setObjectName("LessonTitle")
+            self._layout.addWidget(heading)
+            empty = QLabel("This lesson is empty. Add a text, image, video, quiz, or software simulation block.")
+            empty.setObjectName("EmptyState")
+            empty.setWordWrap(True)
+            self._layout.addWidget(empty)
+            self._layout.addWidget(self._add_bar(0))
             self._layout.addStretch()
             return
         heading = QLabel(document.lesson.title)
         heading.setObjectName("LessonTitle")
-        heading.setStyleSheet("font-size: 18pt; font-weight: bold; color: #1f3b57;")
         self._layout.addWidget(heading)
         self._layout.addWidget(self._add_bar(0))
         for index, block in enumerate(document.lesson.blocks):
@@ -107,7 +121,7 @@ class LessonPage(QScrollArea):
         if document is None:
             return
         if kind == "sim":
-            self.record_sim_requested.emit(index)
+            self.sim_add_requested.emit(index)
             return
         values = {}
         if kind in ("image", "video"):

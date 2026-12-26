@@ -1,28 +1,31 @@
-"""Screenshot stage: drag and resize the hotspot and blur masks."""
+"""Screenshot stage: zoom, then drag and resize the hotspot and masks."""
 
 from __future__ import annotations
 
 from elearn.model import Mask, Rect, SimMask
 from one4all.course_editor.ops import HOTSPOT, fit_rect, regions, set_region
 from one4all.qt import QColor, QPainter, QPen, QPixmap, QRectF, Qt, Signal
-from one4all.qt import QWidget
+from one4all.qt import QScrollArea, QWidget
 
-HANDLE = 8
+HANDLE = 10
 HOTSPOT_COLOR = QColor("#e8710a")
 MASK_COLOR = QColor("#1a73e8")
 HIDDEN_COLOR = QColor("#9aa0a6")
+MIN_ZOOM = 0.1
+MAX_ZOOM = 4.0
 
 
 class StepStage(QWidget):
-    """Shows one step screenshot with its hotspot and the masks that cover it."""
+    """One step screenshot. Hotspot and masks are edited directly on the image."""
 
     region_committed = Signal(str, object)
     region_selected = Signal(str)
+    zoom_changed = Signal(float)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("StepStage")
-        self.setMinimumSize(360, 280)
+        self.setMinimumSize(480, 320)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMouseTracking(True)
         self._pixmap = QPixmap()
@@ -30,6 +33,8 @@ class StepStage(QWidget):
         self._step = None
         self._selected = HOTSPOT
         self._drag = None
+        self._zoom = 1.0
+        self._fit = True
 
     def show_step(self, sim, step, image_path) -> None:
         self._sim = sim
@@ -37,7 +42,25 @@ class StepStage(QWidget):
         self._pixmap = QPixmap(str(image_path)) if image_path else QPixmap()
         if self._selected not in self._regions():
             self._selected = HOTSPOT
+        self._apply_zoom()
         self.update()
+
+    def zoom(self) -> float:
+        return self._zoom
+
+    def fit(self) -> None:
+        self._fit = True
+        self._apply_zoom()
+
+    def actual_size(self) -> None:
+        self._fit = False
+        self._zoom = 1.0
+        self._apply_zoom()
+
+    def set_zoom(self, zoom: float) -> None:
+        self._fit = False
+        self._zoom = min(MAX_ZOOM, max(MIN_ZOOM, zoom))
+        self._apply_zoom()
 
     def selected_key(self) -> str:
         return self._selected
@@ -58,13 +81,27 @@ class StepStage(QWidget):
             rect = fit_rect(region.x + dx, region.y + dy, region.w, region.h, self._bounds())
         self.region_committed.emit(self._selected, rect)
 
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if self._fit:
+            self._apply_zoom()
+
+    def wheelEvent(self, event) -> None:
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            delta = event.angleDelta().y()
+            factor = 1.1 if delta > 0 else 1 / 1.1
+            self.set_zoom(self._zoom * factor)
+            event.accept()
+            return
+        super().wheelEvent(event)
+
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor("#2b2f33"))
+        painter.fillRect(self.rect(), QColor("#e8edf2"))
         target = self._image_rect()
         if self._pixmap.isNull() or target.isEmpty():
-            painter.setPen(QColor("#d0d7de"))
-            painter.drawText(self.rect(), int(Qt.AlignmentFlag.AlignCenter), "No screenshot")
+            painter.setPen(QColor("#5f6368"))
+            painter.drawText(self.rect(), int(Qt.AlignmentFlag.AlignCenter), "Choose a screenshot for this step")
             return
         painter.drawPixmap(target.toRect(), self._pixmap)
         for key, region in self._regions().items():
@@ -95,10 +132,8 @@ class StepStage(QWidget):
         start = self._drag["start"]
         dx = point[0] - self._drag["origin"][0]
         dy = point[1] - self._drag["origin"][1]
-        if self._drag["mode"] == "move":
-            rect = fit_rect(start.x + dx, start.y + dy, start.w, start.h, self._bounds())
-        else:
-            rect = fit_rect(start.x, start.y, start.w + dx, start.h + dy, self._bounds())
+        mode = self._drag["mode"]
+        rect = _resized(start, mode, dx, dy, self._bounds())
         set_region(self._regions()[self._drag["key"]], rect)
         self.update()
 
@@ -111,7 +146,6 @@ class StepStage(QWidget):
         start = self._drag["start"]
         self._drag = None
         if (rect.x, rect.y, rect.w, rect.h) != (start.x, start.y, start.w, start.h):
-            # Restore the pre-drag geometry; the document edit applies the new one.
             set_region(region, start)
             self.region_committed.emit(key, rect)
         else:
@@ -133,6 +167,31 @@ class StepStage(QWidget):
         self.nudge(delta[0] * step, delta[1] * step, resize=resize)
         event.accept()
 
+    def _apply_zoom(self) -> None:
+        if self._pixmap.isNull():
+            self.setMinimumSize(480, 320)
+            self.zoom_changed.emit(self._zoom)
+            self.update()
+            return
+        if self._fit:
+            area = self.parentWidget().size() if isinstance(self.parentWidget(), QWidget) else self.size()
+            # Fit uses the scroll viewport when the stage sits in a scroll area.
+            scroll = self.parentWidget()
+            while scroll is not None and not isinstance(scroll, QScrollArea):
+                scroll = scroll.parentWidget()
+            if isinstance(scroll, QScrollArea):
+                area = scroll.viewport().size()
+            width = max(1, area.width() - 16)
+            height = max(1, area.height() - 16)
+            self._zoom = min(width / self._pixmap.width(), height / self._pixmap.height(), MAX_ZOOM)
+            self._zoom = max(MIN_ZOOM, self._zoom)
+        view_w = max(480, int(self._pixmap.width() * self._zoom) + 16)
+        view_h = max(320, int(self._pixmap.height() * self._zoom) + 16)
+        self.setMinimumSize(view_w, view_h)
+        self.resize(view_w, view_h)
+        self.zoom_changed.emit(self._zoom)
+        self.update()
+
     def _regions(self) -> dict:
         if self._sim is None or self._step is None:
             return {}
@@ -144,43 +203,44 @@ class StepStage(QWidget):
     def _image_rect(self) -> QRectF:
         if self._pixmap.isNull():
             return QRectF()
-        area = self.rect().adjusted(8, 8, -8, -8)
-        scaled = self._pixmap.size()
-        scaled.scale(area.size(), Qt.AspectRatioMode.KeepAspectRatio)
-        x = area.x() + (area.width() - scaled.width()) / 2
-        y = area.y() + (area.height() - scaled.height()) / 2
-        return QRectF(x, y, scaled.width(), scaled.height())
+        width = self._pixmap.width() * self._zoom
+        height = self._pixmap.height() * self._zoom
+        x = max(8.0, (self.width() - width) / 2)
+        y = max(8.0, (self.height() - height) / 2)
+        return QRectF(x, y, width, height)
 
     def _to_image(self, pos) -> tuple[float, float]:
         target = self._image_rect()
-        if target.isEmpty() or self._pixmap.isNull():
+        if target.isEmpty() or self._zoom <= 0:
             return 0.0, 0.0
-        x = (pos.x() - target.x()) * self._pixmap.width() / target.width()
-        y = (pos.y() - target.y()) * self._pixmap.height() / target.height()
-        return x, y
+        return (pos.x() - target.x()) / self._zoom, (pos.y() - target.y()) / self._zoom
 
     def _to_view(self, region, target: QRectF) -> QRectF:
-        sx = target.width() / self._pixmap.width()
-        sy = target.height() / self._pixmap.height()
         return QRectF(
-            target.x() + region.x * sx,
-            target.y() + region.y * sy,
-            region.w * sx,
-            region.h * sy,
+            target.x() + region.x * self._zoom,
+            target.y() + region.y * self._zoom,
+            region.w * self._zoom,
+            region.h * self._zoom,
         )
 
     def _hit(self, point: tuple[float, float]):
-        # Prefer the selected region, then masks, then the hotspot.
         keys = [self._selected, *[key for key in self._regions() if key != HOTSPOT], HOTSPOT]
         seen = set()
+        handle = HANDLE / max(self._zoom, 0.1)
         for key in keys:
             if key in seen or key not in self._regions():
                 continue
             seen.add(key)
             region = self._regions()[key]
-            handle = QRectF(region.x + region.w - HANDLE, region.y + region.h - HANDLE, HANDLE * 2, HANDLE * 2)
-            if handle.contains(point[0], point[1]):
-                return key, "resize"
+            corners = (
+                ("nw", region.x, region.y),
+                ("ne", region.x + region.w, region.y),
+                ("sw", region.x, region.y + region.h),
+                ("se", region.x + region.w, region.y + region.h),
+            )
+            for mode, cx, cy in corners:
+                if abs(point[0] - cx) <= handle and abs(point[1] - cy) <= handle:
+                    return key, mode
             if region.x <= point[0] <= region.x + region.w and region.y <= point[1] <= region.y + region.h:
                 return key, "move"
         return None
@@ -196,10 +256,29 @@ class StepStage(QWidget):
             color = MASK_COLOR
         painter.setPen(QPen(color, 3 if key == self._selected else 2))
         fill = QColor(color)
-        fill.setAlpha(50 if key != HOTSPOT else 35)
+        fill.setAlpha(45 if key != HOTSPOT else 30)
         painter.setBrush(fill)
         painter.drawRect(box)
-        painter.fillRect(QRectF(box.right() - 5, box.bottom() - 5, 10, 10), color)
+        painter.setBrush(color)
+        for corner in (box.topLeft(), box.topRight(), box.bottomLeft(), box.bottomRight()):
+            painter.drawRect(QRectF(corner.x() - 5, corner.y() - 5, 10, 10))
         if isinstance(region, (Mask, SimMask)):
-            painter.setPen(QColor("white"))
-            painter.drawText(box.adjusted(4, 2, -4, -2), "Blur" if region.style == "blur" else "Pixelate")
+            painter.setPen(QColor("#1f3b57"))
+            painter.drawText(box.adjusted(6, 4, -6, -4), "Blur" if region.style == "blur" else "Pixelate")
+
+
+def _resized(start: Rect, mode: str, dx: float, dy: float, bounds: tuple[float, float]) -> Rect:
+    if mode == "move":
+        return fit_rect(start.x + dx, start.y + dy, start.w, start.h, bounds)
+    x, y, w, h = start.x, start.y, start.w, start.h
+    if "w" in mode:
+        x += dx
+        w -= dx
+    if "e" in mode:
+        w += dx
+    if "n" in mode:
+        y += dy
+        h -= dy
+    if "s" in mode:
+        h += dy
+    return fit_rect(x, y, w, h, bounds)
