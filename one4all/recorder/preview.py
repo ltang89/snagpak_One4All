@@ -8,6 +8,8 @@ import zipfile
 from pathlib import Path
 
 from elearn.export import export_web
+from elearn.model import load_course
+from elearn.review import enable_preview_review
 
 
 def open_course_preview(course_dir: str | Path) -> Path:
@@ -23,6 +25,7 @@ def open_course_preview(course_dir: str | Path) -> Path:
     player_dir.mkdir()
     with zipfile.ZipFile(zip_path) as zf:
         zf.extractall(player_dir)
+    enable_preview_review(player_dir, course_dir, load_course(course_dir).id)
     index = player_dir / "index.html"
     webbrowser.open(index.resolve().as_uri())
     return index

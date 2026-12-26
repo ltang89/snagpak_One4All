@@ -28,7 +28,7 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install PySide6-Essentials Pillow pytest jsonschema lxml playwright pynput mss
+          pip install PySide6-Essentials Pillow pytest jsonschema lxml playwright pynput mss python-docx
           python -m playwright install --with-deps chromium
 
       - name: Run tests
@@ -62,7 +62,7 @@ jobs:
       - name: Install Python dependencies (PySide6 for Windows 10/11)
         run: |
           python -m pip install --upgrade pip
-          pip install PySide6-Essentials Pillow pytest jsonschema lxml pynput mss pyinstaller
+          pip install PySide6-Essentials Pillow pytest jsonschema lxml pynput mss pyinstaller python-docx
 
       - name: Run tests
         env:
