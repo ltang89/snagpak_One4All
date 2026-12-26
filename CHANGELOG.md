@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Course editor asks Save, Don't Save, or Cancel before opening, creating, or closing over unsaved work. Switching between Editor, Library, and Course keeps the unsaved course in memory. A failed save stays in the editor instead of dropping the edit.
 - Word storyboard export and reimport (`python -m elearn storyboard`, and `one4all --export-storyboard`) for SME review. Sim thumbnails have masks burned in and the hotspot drawn. Reimport reports caption, hint, and text edits and writes them only with `--apply`. Windows, Snap, Flatpak, and Debian packages ship python-docx and lxml.
 - Preview review comments: pin a comment on a block or sim step, resolve it, and download or import `review.json`. LMS exports do not include review mode.
+- Shared screenshot library in `elearn/`: steps and image blocks can reference one asset, so replacing that asset updates every use. Similar screens are suggested from capture metadata, dHash, and content-tile change, with confirm, reject, and unlink. Cropped and Cut Out edits stay linked to the original capture. Imported crops are matched with local feature search. Lessons can declare learning objectives; quiz items and sim steps can be tagged to them.
 
 ### Changed
 

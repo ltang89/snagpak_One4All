@@ -5,6 +5,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
+from elearn.library import adopt_screenshot_paths
 from elearn.model import Block, Course, Lesson, save_course
 from one4all.recorder.session import RecordingSession
 
@@ -59,6 +60,7 @@ def write_sim_course(
             )
         ],
     )
+    adopt_screenshot_paths(course, dest)
     save_course(course, dest)
     return dest
 

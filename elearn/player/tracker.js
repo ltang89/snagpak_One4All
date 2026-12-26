@@ -415,10 +415,24 @@
           response: detail.response == null ? "" : String(detail.response),
           duration: isoDuration(detail.durationMs || 0)
         },
-        context: self._context(false, false)
+        context: self._objectiveContext(detail.objectives)
       }
     );
     return self._postStatement(stmt);
+  };
+
+  Cmi5Tracker.prototype._objectiveContext = function (objectives) {
+    var context = this._context(false, false);
+    if (!objectives || !objectives.length) return context;
+    context.contextActivities = context.contextActivities || {};
+    context.contextActivities.other = objectives.map(function (id) {
+      return {
+        objectType: "Activity",
+        id: "https://one4all.local/objectives/" + id,
+        definition: { type: "http://adlnet.gov/expapi/activities/objective" }
+      };
+    });
+    return context;
   };
 
   Cmi5Tracker.prototype.complete = function (state) {
