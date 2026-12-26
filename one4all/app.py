@@ -15,12 +15,71 @@ def main(argv=None) -> int:
     ap.add_argument("--capture", choices=["region", "window", "fullscreen"], help="capture immediately")
     ap.add_argument("--delay", type=int, default=0)
     ap.add_argument("--library", action="store_true", help="open in the Library view")
+    ap.add_argument(
+        "--export-web",
+        nargs=2,
+        metavar=("COURSE_DIR", "OUT_ZIP"),
+        help="export a course folder as a web package and exit",
+    )
+    ap.add_argument(
+        "--export-storyboard",
+        nargs=2,
+        metavar=("COURSE_DIR", "OUT_DOCX"),
+        help="write a Word storyboard for SME review and exit",
+    )
+    ap.add_argument(
+        "--import-storyboard",
+        nargs=2,
+        metavar=("COURSE_DIR", "DOCX"),
+        help="print the storyboard change report and exit",
+    )
+    ap.add_argument(
+        "--apply-storyboard",
+        action="store_true",
+        help="with --import-storyboard, write the reported edits",
+    )
     ap.add_argument("--version", action="version", version=f"{APP_NAME} {__version__}")
     if sys.stdout is None:  # PyInstaller --windowed on Windows has no console streams
         sys.stdout = open(os.devnull, "w", encoding="utf-8")
     if sys.stderr is None:
         sys.stderr = open(os.devnull, "w", encoding="utf-8")
     args, qt_args = ap.parse_known_args(argv)
+    from .applog import configure_logging
+
+    configure_logging()
+    if args.export_web:
+        from elearn.export import export_web
+
+        course_dir, out_zip = args.export_web
+        try:
+            export_web(course_dir, out_zip)
+        except Exception as exc:
+            print(f"export failed: {exc}", file=sys.stderr)
+            return 1
+        print(out_zip)
+        return 0
+    if args.export_storyboard:
+        from elearn.storyboard import export_storyboard
+
+        course_dir, out_docx = args.export_storyboard
+        try:
+            export_storyboard(course_dir, out_docx)
+        except Exception as exc:
+            print(f"storyboard export failed: {exc}", file=sys.stderr)
+            return 1
+        print(out_docx)
+        return 0
+    if args.import_storyboard:
+        from elearn.storyboard import import_storyboard
+
+        course_dir, docx = args.import_storyboard
+        try:
+            report = import_storyboard(course_dir, docx, apply=args.apply_storyboard)
+        except Exception as exc:
+            print(f"storyboard import failed: {exc}", file=sys.stderr)
+            return 1
+        print(report.text())
+        return 0
     if sys.platform == "win32":
         from .win_hotkey import enable_windows_dpi_awareness
         enable_windows_dpi_awareness()
