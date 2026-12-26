@@ -93,6 +93,7 @@ class CourseEditor(QWidget):
         self._fitted_step = ""
         self.preview_opener = open_course_preview
         self.storyboard = storyboard_api()
+        self.destroyed.connect(self.shutdown)
 
         self.outline = LessonOutline(self._holder)
         self.page = LessonPage(self._holder)
@@ -550,6 +551,13 @@ class CourseEditor(QWidget):
     def wait_for_job(self) -> None:
         if self._job is not None:
             self._job.wait()
+
+    def shutdown(self) -> None:
+        self.filmstrip.shutdown()
+
+    def closeEvent(self, event) -> None:
+        self.shutdown()
+        super().closeEvent(event)
 
     def _select_first_sim(self) -> None:
         document = self.document

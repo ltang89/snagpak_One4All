@@ -3,35 +3,108 @@
 from __future__ import annotations
 
 from pathlib import Path
+from time import monotonic
 
 from one4all.course_editor.ops import reorder_steps
-from one4all.qt import QIcon, QImageReader, QPixmap, QSize, Qt
-from one4all.qt import QAbstractItemView, QListWidget, QListWidgetItem
+from one4all.qt import QApplication, QColor, QIcon, QImage, QImageReader, QPixmap, QSize, Qt, Signal
+from one4all.qt import QAbstractItemView, QListWidget, QListWidgetItem, QObject, QThread
 
 THUMB_SIZE = QSize(128, 80)
 _SHOT_ROLE = Qt.ItemDataRole.UserRole + 1
 _THUMBNAILS: dict[tuple[str, int, int], QIcon] = {}
+_PLACEHOLDER: QIcon | None = None
 
 
-def thumbnail_icon(path: Path) -> QIcon:
-    """Return a small icon for *path*, decoding the screenshot only once per file version."""
+def thumbnail_key(path: Path) -> tuple[str, int, int] | None:
     try:
         stat = path.stat()
     except OSError:
-        return QIcon()
-    key = (str(path.resolve()), stat.st_mtime_ns, stat.st_size)
-    cached = _THUMBNAILS.get(key)
-    if cached is not None:
-        return cached
-    reader = QImageReader(str(path))
+        return None
+    return (str(path.resolve()), stat.st_mtime_ns, stat.st_size)
+
+
+def placeholder_icon() -> QIcon:
+    global _PLACEHOLDER
+    if _PLACEHOLDER is None:
+        pixmap = QPixmap(THUMB_SIZE)
+        pixmap.fill(QColor("#d0d7de"))
+        _PLACEHOLDER = QIcon(pixmap)
+    return _PLACEHOLDER
+
+
+def decode_thumbnail(path: str) -> QImage:
+    """Decode a small image. Safe to call off the GUI thread."""
+    reader = QImageReader(path)
     reader.setAutoTransform(True)
     size = reader.size()
     if size.isValid() and size.width() > 0 and size.height() > 0:
         reader.setScaledSize(size.scaled(THUMB_SIZE, Qt.AspectRatioMode.KeepAspectRatio))
-    image = reader.read()
-    icon = QIcon() if image.isNull() else QIcon(QPixmap.fromImage(image))
-    _THUMBNAILS[key] = icon
-    return icon
+    return reader.read()
+
+
+class _ThumbWorker(QObject):
+    ready = Signal(object, object)
+
+    def decode(self, key, path: str) -> None:
+        self.ready.emit(key, decode_thumbnail(path))
+
+
+class ThumbnailLoader(QObject):
+    """Decode one filmstrip thumbnail at a time on a worker thread."""
+
+    ready = Signal(object, object)
+    _decode = Signal(object, str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._thread = QThread(self)
+        self._worker = _ThumbWorker()
+        self._worker.moveToThread(self._thread)
+        self._decode.connect(self._worker.decode, Qt.ConnectionType.QueuedConnection)
+        self._worker.ready.connect(self._received, Qt.ConnectionType.QueuedConnection)
+        self._queue: list[tuple[tuple[str, int, int], str]] = []
+        self._pending: set[tuple[str, int, int]] = set()
+        self._busy = False
+        self._stopped = False
+
+    def pending(self) -> int:
+        return len(self._pending)
+
+    def running(self) -> bool:
+        return self._thread.isRunning()
+
+    def request(self, key: tuple[str, int, int], path: Path) -> None:
+        if self._stopped or key in _THUMBNAILS or key in self._pending:
+            return
+        if not self._thread.isRunning():
+            self._thread.start()
+        self._pending.add(key)
+        self._queue.append((key, str(path)))
+        self._pump()
+
+    def stop(self) -> None:
+        self._stopped = True
+        self._queue.clear()
+        self._pending.clear()
+        self._busy = False
+        if self._thread.isRunning():
+            self._thread.quit()
+            self._thread.wait(5000)
+
+    def _pump(self) -> None:
+        if self._stopped or self._busy or not self._queue:
+            return
+        self._busy = True
+        key, path = self._queue.pop(0)
+        self._decode.emit(key, path)
+
+    def _received(self, key, image) -> None:
+        if self._stopped:
+            return
+        self._busy = False
+        self._pending.discard(key)
+        self.ready.emit(key, image)
+        self._pump()
 
 
 class StepFilmstrip(QListWidget):
@@ -42,6 +115,9 @@ class StepFilmstrip(QListWidget):
         self.setObjectName("StepFilmstrip")
         self._holder = holder
         self._loading = False
+        self._loader = ThumbnailLoader(self)
+        self._loader.ready.connect(self._thumbnail_ready)
+        self.destroyed.connect(self.shutdown)
         self.setViewMode(QListWidget.ViewMode.IconMode)
         self.setFlow(QListWidget.Flow.LeftToRight)
         self.setWrapping(False)
@@ -62,6 +138,23 @@ class StepFilmstrip(QListWidget):
     def document(self):
         return self._holder.document
 
+    def pending_thumbnails(self) -> int:
+        return self._loader.pending()
+
+    def wait_for_thumbnails(self, timeout_ms: int = 30_000) -> bool:
+        deadline = monotonic() + timeout_ms / 1000
+        app = QApplication.instance()
+        while self._loader.pending() and monotonic() < deadline:
+            if app is not None:
+                app.processEvents()
+        return self._loader.pending() == 0
+
+    def shutdown(self) -> None:
+        self._loader.stop()
+
+    def thumbnails_running(self) -> bool:
+        return self._loader.running()
+
     def refresh(self) -> None:
         document = self.document
         sim = document.block if document and document.block and document.block.type == "sim" else None
@@ -81,6 +174,29 @@ class StepFilmstrip(QListWidget):
         if 0 <= row < self.count():
             self.setCurrentRow(row)
 
+    def _icon_for(self, path: Path) -> QIcon:
+        key = thumbnail_key(path)
+        if key is not None and key in _THUMBNAILS:
+            return _THUMBNAILS[key]
+        if key is not None:
+            self._loader.request(key, path)
+        return placeholder_icon()
+
+    def _thumbnail_ready(self, key, image) -> None:
+        if isinstance(image, QImage) and not image.isNull():
+            _THUMBNAILS[key] = QIcon(QPixmap.fromImage(image))
+        else:
+            _THUMBNAILS[key] = placeholder_icon()
+        icon = _THUMBNAILS[key]
+        document = self.document
+        if document is None:
+            return
+        for row in range(self.count()):
+            item = self.item(row)
+            shot = item.data(_SHOT_ROLE)
+            if shot and thumbnail_key(document.folder / shot) == key:
+                item.setIcon(icon)
+
     def _step_ids(self) -> list[str]:
         return [self.item(row).data(Qt.ItemDataRole.UserRole) for row in range(self.count())]
 
@@ -93,7 +209,7 @@ class StepFilmstrip(QListWidget):
             item.setText(str(row + 1))
             item.setToolTip(step.caption or f"Step {row + 1}")
             if item.data(_SHOT_ROLE) != step.screenshot:
-                item.setIcon(thumbnail_icon(document.folder / step.screenshot))
+                item.setIcon(self._icon_for(document.folder / step.screenshot))
                 item.setData(_SHOT_ROLE, step.screenshot)
             if step.id == current and self.currentRow() != row:
                 self.setCurrentRow(row)
@@ -108,7 +224,7 @@ class StepFilmstrip(QListWidget):
             item.setData(Qt.ItemDataRole.UserRole, step.id)
             item.setData(_SHOT_ROLE, step.screenshot)
             item.setToolTip(step.caption or f"Step {index}")
-            item.setIcon(thumbnail_icon(document.folder / step.screenshot))
+            item.setIcon(self._icon_for(document.folder / step.screenshot))
             self.addItem(item)
             if step.id == current:
                 self.setCurrentItem(item)

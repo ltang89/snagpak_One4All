@@ -540,6 +540,7 @@ def test_large_course_selection_and_cached_open_stay_within_budget(qapp, tmp_pat
     warm.resize(1400, 900)
     warm.show()
     warm.open_course(folder)
+    assert warm.filmstrip.wait_for_thumbnails()
     qapp.processEvents()
     warm.close()
 
@@ -560,3 +561,43 @@ def test_large_course_selection_and_cached_open_stay_within_budget(qapp, tmp_pat
     editor.close()
     assert select_s < 0.100, f"selection took {select_s:.3f}s"
     assert open_s < 1.5, f"cached open took {open_s:.3f}s"
+
+
+def test_first_open_of_a_large_course_does_not_wait_for_thumbnails(qapp, tmp_path):
+    import time
+
+    from one4all.course_editor import filmstrip
+
+    filmstrip._THUMBNAILS.clear()
+    folder = _write_big_course(tmp_path / "big-first")
+    editor = CourseEditor()
+    editor.resize(1400, 900)
+    editor.show()
+    started = time.perf_counter()
+    editor.open_course(folder)
+    open_s = time.perf_counter() - started
+    pending = editor.filmstrip.pending_thumbnails()
+    responsive = time.perf_counter()
+    qapp.processEvents()
+    event_s = time.perf_counter() - responsive
+    assert editor.filmstrip.count() == 200
+    assert open_s < 1.5, f"first open took {open_s:.3f}s"
+    assert pending > 0, "thumbnails should still be loading after the first open returns"
+    assert event_s < 0.5, f"UI event processing took {event_s:.3f}s"
+    assert editor.filmstrip.wait_for_thumbnails()
+    assert editor.filmstrip.pending_thumbnails() == 0
+    assert not editor.filmstrip.item(0).icon().isNull()
+    editor.close()
+
+
+def test_closing_the_main_window_stops_the_thumbnail_thread(qapp, data_dir, tmp_path):
+    from one4all.config import Settings
+    from one4all.library import Library
+    from one4all.main_window import MainWindow
+
+    window = MainWindow(Library(), Settings())
+    window.open_course(_copy_demo(tmp_path))
+    assert window.course_editor.filmstrip.wait_for_thumbnails()
+    assert window.course_editor.filmstrip.thumbnails_running()
+    window.close()
+    assert not window.course_editor.filmstrip.thumbnails_running()

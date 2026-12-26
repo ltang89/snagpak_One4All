@@ -855,6 +855,7 @@ class MainWindow(QMainWindow):
         if getattr(self, "_win_hotkey", None) is not None:
             self._win_hotkey.unregister()
         self.editor.shutdown()
+        self.course_editor.shutdown()
         self.settings.save()
         super().closeEvent(e)
 
