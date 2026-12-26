@@ -61,7 +61,9 @@ jobs:
           # "snap run --shell" skips the app launcher bin/one4all-launch (which execs
           # "python3 -m one4all"), so set up the same PYTHONPATH and Qt library path
           # the launcher uses and run the import check with the snap's own python3.
-          snap run --shell one4all -c 'export PYTHONPATH="$SNAP/lib/one4all:$SNAP/lib/python3/site-packages:$SNAP/usr/lib/python3/dist-packages"; export LD_LIBRARY_PATH="$SNAP/lib/python3/site-packages/PySide6/Qt/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; python3 -c "import PySide6.QtDBus, PySide6.QtWidgets, PySide6.QtSvg, PIL, one4all, elearn; from one4all.qt import QtDBus; from pathlib import Path; import elearn.export.package as pkg; assert Path(pkg.PLAYER_DIR, \"index.html\").is_file(); assert QtDBus is not None; print(\"PySide6 (incl. QtDBus, QtSvg) + Pillow + one4all + elearn player OK\")"'
+          snap run --shell one4all -c 'export PYTHONPATH="$SNAP/lib/one4all:$SNAP/lib/python3/site-packages:$SNAP/usr/lib/python3/dist-packages"; export LD_LIBRARY_PATH="$SNAP/lib/python3/site-packages/PySide6/Qt/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; python3 -c "import PySide6.QtDBus, PySide6.QtWidgets, PySide6.QtSvg, PIL, one4all, elearn, docx, lxml; from one4all.qt import QtDBus; from pathlib import Path; import elearn.export.package as pkg; assert Path(pkg.PLAYER_DIR, \"index.html\").is_file(); assert QtDBus is not None; print(\"PySide6 (incl. QtDBus, QtSvg) + Pillow + one4all + elearn player OK\")"'
+          one4all --export-storyboard "$GITHUB_WORKSPACE/elearn/examples/demo_course" "$HOME/storyboard.docx"
+          test -s "$HOME/storyboard.docx"
 
       - name: Upload snap artifact
         uses: actions/upload-artifact@v4

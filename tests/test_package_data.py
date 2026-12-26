@@ -35,6 +35,14 @@ def test_export_web_cli_writes_player_index(tmp_path):
     assert any(name.endswith("index.html") for name in names)
 
 
+def test_export_storyboard_cli_writes_docx(tmp_path):
+    from one4all.app import main
+
+    out = tmp_path / "demo-storyboard.docx"
+    assert main(["--export-storyboard", str(ROOT / "elearn" / "examples" / "demo_course"), str(out)]) == 0
+    assert out.is_file() and out.stat().st_size > 1000
+
+
 def test_export_web_cli_returns_nonzero_when_course_is_missing(tmp_path):
     from one4all.app import main
 

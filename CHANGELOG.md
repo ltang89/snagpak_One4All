@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Record-once click recorder (`one4all/recorder/`): Record simulation turns real clicks into an elearn sim (screenshot + hotspot per click, aggregated type steps, key steps). Pause with Ctrl+Shift+F8, stop with Ctrl+Shift+F9. Typed text is stored in the project as accepted answers. Re-record a step range and replace one screenshot without dropping hotspots, captions, or sim-level masks. Wayland shows a clear "not supported yet" message.
 - Each recorded screenshot gets a sidecar JSON with window title, process name, window rect, monitor id, DPI scale, and a 64-bit dHash (mask rects blanked first). Learner export packages do not include these sidecars.
-- Word storyboard export and reimport (`python -m elearn storyboard`) for SME review. Sim thumbnails have masks burned in and the hotspot drawn. Reimport reports caption, hint, and text edits and writes them only with `--apply`.
+- Word storyboard export and reimport (`python -m elearn storyboard`, and `one4all --export-storyboard`) for SME review. Sim thumbnails have masks burned in and the hotspot drawn. Reimport reports caption, hint, and text edits and writes them only with `--apply`. Windows, Snap, Flatpak, and Debian packages ship python-docx and lxml.
 - Preview review comments: pin a comment on a block or sim step, resolve it, and download or import `review.json`. LMS exports do not include review mode.
 
 ### Changed

@@ -116,3 +116,18 @@ jobs:
           if (-not $index) { throw "Frozen web export is missing index.html" }
           Write-Host "frozen export contains $($index.FullName)"
 
+      - name: Smoke-test frozen storyboard export
+        shell: pwsh
+        run: |
+          $exe = "$env:RUNNER_TEMP\one4all-win-build\dist\One4All\One4All.exe"
+          $course = Join-Path $env:GITHUB_WORKSPACE "elearn\examples\demo_course"
+          $out = Join-Path $env:RUNNER_TEMP "frozen-demo-storyboard.docx"
+          Remove-Item -Force $out -ErrorAction SilentlyContinue
+          # One4All.exe is a PyInstaller --windowed binary, so wait for the process.
+          $proc = Start-Process -FilePath $exe -ArgumentList "--export-storyboard `"$course`" `"$out`"" -Wait -PassThru
+          Write-Host "One4All.exe --export-storyboard exit $($proc.ExitCode)"
+          if ($proc.ExitCode -ne 0) { throw "One4All.exe --export-storyboard failed with exit code $($proc.ExitCode)" }
+          if (-not (Test-Path $out)) { throw "Frozen storyboard export did not write $out" }
+          if ((Get-Item $out).Length -lt 1000) { throw "Frozen storyboard is too small" }
+          Write-Host "frozen storyboard wrote $out"
+

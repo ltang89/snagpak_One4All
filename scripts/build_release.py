@@ -39,6 +39,11 @@ if ! python3 -c "import PySide6.QtWidgets, PIL" >/dev/null 2>&1; then
   echo "  python3 -m pip install --user PySide6-Essentials Pillow" >&2
   exit 1
 fi
+if ! python3 -c "import docx, lxml" >/dev/null 2>&1; then
+  echo "One4All: python-docx and/or lxml are missing. Install them with:" >&2
+  echo "  sudo apt install python3-docx python3-lxml" >&2
+  exit 1
+fi
 exec python3 -m one4all "$@"
 """
 
@@ -109,7 +114,7 @@ Version: {ver}
 Section: graphics
 Priority: optional
 Architecture: all
-Depends: python3 (>= 3.10), python3-pil
+Depends: python3 (>= 3.10), python3-pil, python3-docx, python3-lxml
 Recommends: xdg-desktop-portal, gnome-screenshot | grim
 Installed-Size: {installed_kb}
 Maintainer: Lawrence Tang
