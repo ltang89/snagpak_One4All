@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from elearn.model import SIM_ACTIONS, Mask, SimMask
+from one4all.course_editor.objectives import ObjectiveTagPicker, course_objectives
 from one4all.course_editor.ops import (
     HOTSPOT,
     add_mask,
@@ -82,6 +83,9 @@ class SimPanel(QWidget):
         self.field_name = QLineEdit()
         self.field_name.setObjectName("StepFieldName")
         self.field_name.textEdited.connect(self._field_edited)
+        self.objectives = ObjectiveTagPicker()
+        self.objectives.setObjectName("StepObjectives")
+        self.objectives.changed.connect(self._objectives_changed)
 
         self.mask_list = QListWidget()
         self.mask_list.setObjectName("MaskList")
@@ -104,6 +108,7 @@ class SimPanel(QWidget):
         form.addRow("Hint", self.hint)
         form.addRow("Field name", self.field_name)
         form.addRow("Accepted answers", self.answers)
+        form.addRow("Test Me objectives", self.objectives)
 
         step_buttons = QHBoxLayout()
         choose = QPushButton("Choose image")
@@ -204,6 +209,7 @@ class SimPanel(QWidget):
         self.answers.setEnabled(step.action == "type")
         self.field_name.setText(step.field_name)
         self.field_name.setEnabled(step.action == "type")
+        self.objectives.set_objectives(course_objectives(document.course), step.objectives)
         image = document.folder / step.screenshot
         self.stage.show_step(sim, step, image if image.is_file() else "")
         self._fill_masks()
@@ -307,6 +313,12 @@ class SimPanel(QWidget):
 
     def _field_edited(self, text: str) -> None:
         self._text_edit("field_name", text, "Edit field name")
+
+    def _objectives_changed(self, ids: list[str]) -> None:
+        if self._loading or self.document is None or self.document.step is None:
+            return
+        step = self.document.step
+        self.document.edit("Tag step objectives", lambda: setattr(step, "objectives", list(ids)))
 
     def _text_edit(self, field: str, text: str, label: str) -> None:
         if self._loading or self.document is None or self.document.step is None:

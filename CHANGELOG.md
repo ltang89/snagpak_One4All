@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Word storyboard export and reimport (`python -m elearn storyboard`, and `one4all --export-storyboard`) for SME review. Sim thumbnails have masks burned in and the hotspot drawn. Reimport reports caption, hint, and text edits and writes them only with `--apply`. Windows, Snap, Flatpak, and Debian packages ship python-docx and lxml.
 - Preview review comments: pin a comment on a block or sim step, resolve it, and download or import `review.json`. LMS exports do not include review mode.
 - Shared screenshot library in `elearn/`: steps and image blocks can reference one asset, so replacing that asset updates every use. Similar screens are suggested from capture metadata, dHash, and content-tile change, with confirm, reject, and unlink. Cropped and Cut Out edits stay linked to the original capture. Imported crops are matched with local feature search. Lessons can declare learning objectives; quiz items and sim steps can be tagged to them.
+- Course editor wiring: Export storyboard and Import storyboard edits show the change report and conflicts before applying. The screenshot library lists assets with use counts, replaces an asset and reports changed hotspots, and suggests similar screens on a background thread. Opening a version 1 course offers to add its screenshots to the library. Learning objectives are editable per lesson, quiz items and Test Me steps can be tagged, and objective warnings appear in the editor and before export.
 
 ### Changed
 

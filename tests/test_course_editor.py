@@ -41,7 +41,7 @@ def test_open_recorded_course_selects_first_sim_step(qapp, tmp_path):
     assert editor.stage.width() >= 480
     assert editor.assets.objectName() == "AssetsPanel"
     assert editor.objectives.objectName() == "ObjectivesField"
-    assert editor.objectives.isEnabled() is False
+    assert editor.objectives.isEnabled() is True
     editor.close()
 
 
@@ -267,13 +267,12 @@ def test_adding_a_simulation_offers_record_or_blank(qapp, tmp_path, monkeypatch)
     editor.close()
 
 
-def test_storyboard_menu_is_disabled_without_the_storyboard_package(qapp):
+def test_storyboard_menu_is_enabled_when_the_storyboard_package_is_present(qapp):
     editor = CourseEditor()
-    assert editor.storyboard is None
-    assert editor.act_export_storyboard.isEnabled() is False
-    assert editor.act_import_storyboard.isEnabled() is False
-    assert editor.storyboard_note is not None
-    assert "not available" in editor.storyboard_note.text()
+    assert editor.storyboard is not None
+    assert editor.act_export_storyboard.isEnabled() is True
+    assert editor.act_import_storyboard.isEnabled() is True
+    assert editor.storyboard_note is None
     editor.close()
 
 

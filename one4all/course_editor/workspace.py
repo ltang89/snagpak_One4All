@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from elearn.export import export_cmi5, export_scorm12, export_scorm2004, export_web
 from elearn.model import CourseValidationError, replace_step_range
+from elearn.library import adopt_screenshot_paths, replace_asset
+from elearn.model import course_json_path
+from elearn.objectives import objective_warnings
+from elearn.similar import accept_match, reject_match, suggest_matches
 from one4all.course_editor.document import CourseDocument, Selection
 from one4all.course_editor.filmstrip import StepFilmstrip
 from one4all.course_editor.jobs import BackgroundJob
 from one4all.course_editor.lesson import LessonPage
-from one4all.course_editor.ops import adopt_recorded_media, blank_step, new_block, unfinished
+from one4all.course_editor.library_panel import LibraryPanel, ReplaceReportDialog, SuggestionsDialog
+from one4all.course_editor.objectives import ObjectivesPanel, WarningsPanel
+from one4all.course_editor.ops import adopt_recorded_media, blank_step, import_media, new_block, unfinished
 from one4all.course_editor.outline import LessonOutline
 from one4all.course_editor.sim_panel import SimPanel
 from one4all.course_editor.stage import StepStage
+from one4all.course_editor.storyboard_dialog import StoryboardReportDialog
 from one4all.qt import QKeySequence, Qt, Signal
 from one4all.qt import (
     QFileDialog,
@@ -23,7 +31,6 @@ from one4all.qt import (
     QLineEdit,
     QMenu,
     QMessageBox,
-    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QShortcut,
@@ -59,6 +66,15 @@ QFrame { background: white; }
 """
 
 
+def _file_schema_version(folder: Path) -> int:
+    path = course_json_path(folder)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return 0
+    return int(data.get("schema_version") or 0)
+
+
 def storyboard_api():
     """Return storyboard export/import when that package is on this branch."""
     try:
@@ -87,7 +103,13 @@ class CourseEditor(QWidget):
         self.setStyleSheet(THEME)
         self._holder = _Holder()
         self._job: BackgroundJob | None = None
+        self._match_job: BackgroundJob | None = None
         self._refreshing = False
+        self.last_replace_report = None
+        self.last_storyboard_report = None
+        self.last_suggestions = []
+        self.show_replace_report = True
+        self.show_suggestions = True
         self._force_refresh = False
         self._view_key = None
         self._fitted_step = ""
@@ -110,15 +132,12 @@ class CourseEditor(QWidget):
         self.title.setObjectName("CourseTitle")
         self.title.setPlaceholderText("Course title")
         self.title.textEdited.connect(self._title_edited)
-        self.objectives = QPlainTextEdit()
-        self.objectives.setObjectName("ObjectivesField")
-        self.objectives.setPlaceholderText("Learning objectives are not available in this course yet.")
-        self.objectives.setEnabled(False)
-        self.objectives.setMaximumHeight(64)
-        self.assets = QLabel("Screenshots shared across courses will appear here.")
-        self.assets.setObjectName("AssetsPanel")
-        self.assets.setWordWrap(True)
-        self.assets.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.objectives = ObjectivesPanel(self._holder)
+        self.warnings = WarningsPanel(self._holder)
+        self.assets = LibraryPanel(self._holder)
+        self.assets.replace_requested.connect(self.replace_library_asset)
+        self.assets.similar_requested.connect(self.find_similar_screens)
+        self.assets.adopt_requested.connect(self.adopt_library)
 
         side = QWidget()
         side_layout = QVBoxLayout(side)
@@ -129,6 +148,10 @@ class CourseEditor(QWidget):
         objectives_label.setObjectName("SectionLabel")
         side_layout.addWidget(objectives_label)
         side_layout.addWidget(self.objectives)
+        warnings_label = QLabel("Objective warnings")
+        warnings_label.setObjectName("SectionLabel")
+        side_layout.addWidget(warnings_label)
+        side_layout.addWidget(self.warnings)
         assets_label = QLabel("Screenshot library")
         assets_label.setObjectName("SectionLabel")
         side_layout.addWidget(assets_label)
@@ -144,7 +167,7 @@ class CourseEditor(QWidget):
         split.addWidget(self.center)
         split.addWidget(self.sim_panel)
         split.setStretchFactor(1, 1)
-        split.setSizes([210, 860, 320])
+        split.setSizes([280, 800, 320])
         self.split = split
 
         layout = QVBoxLayout(self)
@@ -163,11 +186,15 @@ class CourseEditor(QWidget):
     def open_course(self, folder: str | Path) -> None:
         if not self.confirm_leave():
             return
+        opened = Path(folder)
+        legacy = _file_schema_version(opened) == 1
         self._holder.document = CourseDocument.open(folder, self)
         self._holder.document.changed.connect(self.refresh)
         self._select_first_sim()
         self.refresh()
-        self.status.emit(f"Opened {Path(folder).name}")
+        if legacy and self.ask_adopt_library():
+            self.adopt_library()
+        self.status.emit(f"Opened {opened.name}")
 
     def new_course(self, folder: str | Path, title: str = "Untitled course") -> None:
         if not self.confirm_leave():
@@ -212,6 +239,114 @@ class CourseEditor(QWidget):
             return "discard"
         return "cancel"
 
+    def ask_adopt_library(self) -> bool:
+        """Offer to turn a version 1 course's screenshot paths into library assets."""
+        answer = QMessageBox.question(
+            self,
+            "Screenshot library",
+            "This course still stores a file path on each screenshot. Add those screenshots to the library?",
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
+    def adopt_library(self) -> None:
+        document = self.document
+        if document is None:
+            return
+        document.edit(
+            "Add screenshots to library",
+            lambda: adopt_screenshot_paths(document.course, document.folder),
+        )
+
+    def confirm_storyboard_report(self, report) -> bool:
+        dialog = StoryboardReportDialog(report, self)
+        return dialog.exec() == dialog.DialogCode.Accepted
+
+    def confirm_objective_warnings(self) -> bool:
+        if self.document is None:
+            return True
+        warnings = objective_warnings(self.document.course)
+        if not warnings:
+            return True
+        answer = QMessageBox.question(
+            self,
+            "Objective warnings",
+            "This course has objective warnings:\n\n" + "\n".join(warnings) + "\n\nExport anyway?",
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
+    def replace_library_asset(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Replace screenshot", "", "Images (*.png *.jpg *.jpeg *.webp)")
+        if path:
+            self.replace_library_asset_file(path)
+
+    def replace_library_asset_file(self, path: str | Path):
+        document = self.document
+        asset_id = self.assets.selected_asset_id()
+        if document is None or not asset_id:
+            return None
+        stored = import_media(document.media_dir, path)
+        report_box = {}
+
+        def apply() -> None:
+            report_box["report"] = replace_asset(document.course, document.folder, asset_id, stored)
+
+        document.edit("Replace library screenshot", apply)
+        report = report_box.get("report")
+        self.last_replace_report = report
+        if report is not None and self.show_replace_report:
+            ReplaceReportDialog(report, self).exec()
+        return report
+
+    def find_similar_screens(self) -> None:
+        document = self.document
+        if document is None:
+            return
+        if self._match_job is not None and self._match_job._thread.isRunning():
+            self.status.emit("Still looking for similar screens.")
+            return
+        snapshot = type(document.course).from_dict(document.course.to_dict())
+        folder = document.folder
+        self.status.emit("Looking for similar screens…")
+        job = BackgroundJob(lambda: suggest_matches(snapshot, folder), self)
+        self._match_job = job
+        job.finished.connect(self._similar_ready)
+        job.failed.connect(lambda message: QMessageBox.warning(self, "Similar screens", message))
+        job.start()
+
+    def wait_for_similar(self) -> None:
+        if self._match_job is not None:
+            self._match_job.wait()
+            from one4all.qt import QApplication
+
+            app = QApplication.instance()
+            if app is not None:
+                app.processEvents()
+
+    def _similar_ready(self, suggestions) -> None:
+        self.last_suggestions = list(suggestions or [])
+        self.status.emit(f"{len(self.last_suggestions)} similar screen(s)")
+        if not self.show_suggestions or self.document is None:
+            return
+        dialog = SuggestionsDialog(self.last_suggestions, self.document.course, self.document.folder, self)
+        dialog.on_link = self.link_similar
+        dialog.on_reject = self.reject_similar
+        dialog.exec()
+
+    def link_similar(self, asset_id: str, match_id: str) -> None:
+        document = self.document
+        if document is None:
+            return
+        document.edit(
+            "Link similar screens",
+            lambda: accept_match(document.course, document.folder, asset_id, match_id),
+        )
+
+    def reject_similar(self, asset_id: str, match_id: str) -> None:
+        document = self.document
+        if document is None:
+            return
+        document.edit("Reject similar screens", lambda: reject_match(document.course, asset_id, match_id))
+
     def confirm_leave(self) -> bool:
         """Return True when the current course can be replaced or closed."""
         if self.document is None or not self.document.dirty:
@@ -247,6 +382,8 @@ class CourseEditor(QWidget):
 
     def export_course(self, kind: str = "scorm12", dest: str | Path | None = None) -> None:
         if not self._ready_to_publish():
+            return
+        if not self.confirm_objective_warnings():
             return
         if dest is None:
             label = EXPORTERS[kind][0]
@@ -336,6 +473,9 @@ class CourseEditor(QWidget):
             self.page.refresh()
             self.filmstrip.refresh()
             self.sim_panel.refresh()
+            self.objectives.refresh()
+            self.warnings.refresh()
+            self.assets.refresh()
             self._show_sim_canvas()
         finally:
             self._refreshing = False
@@ -506,24 +646,48 @@ class CourseEditor(QWidget):
     def _export_storyboard(self) -> None:
         if self.storyboard is None or self.document is None:
             return
-        self.save()
+        if self.save() is None:
+            return
         dest, _ = QFileDialog.getSaveFileName(self, "Export storyboard", f"{self.document.course.id}-storyboard.docx", "Word (*.docx)")
         if dest:
-            self.storyboard[0](self.document.folder, dest)
-            self.status.emit(f"Exported {Path(dest).name}")
+            self.export_storyboard(dest)
+
+    def export_storyboard(self, dest: str | Path) -> Path | None:
+        if self.storyboard is None or self.document is None:
+            return None
+        if self.save() is None:
+            return None
+        path = self.storyboard[0](self.document.folder, dest)
+        self.status.emit(f"Exported {Path(dest).name}")
+        return Path(path)
 
     def _import_storyboard(self) -> None:
         if self.storyboard is None or self.document is None:
             return
         path, _ = QFileDialog.getOpenFileName(self, "Import storyboard edits", "", "Word (*.docx)")
         if path:
-            report = self.storyboard[1](self.document.folder, path, apply=True)
-            folder = self.document.folder
-            document = CourseDocument.open(folder, self)
-            self._holder.document = document
-            document.changed.connect(self.refresh)
-            self.refresh()
-            self.status.emit(report.text() if hasattr(report, "text") else "Imported storyboard edits")
+            self.import_storyboard_edits(path)
+
+    def import_storyboard_edits(self, path: str | Path) -> bool:
+        """Show the storyboard report, then apply only if the author confirms."""
+        if self.storyboard is None or self.document is None:
+            return False
+        if self.document.dirty and self.save() is None:
+            return False
+        report = self.storyboard[1](self.document.folder, path, apply=False)
+        self.last_storyboard_report = report
+        if not self.confirm_storyboard_report(report):
+            self.status.emit("Storyboard edits were not applied.")
+            return False
+        self.storyboard[1](self.document.folder, path, apply=True)
+        folder = self.document.folder
+        document = CourseDocument.open(folder, self)
+        self._holder.document = document
+        document.changed.connect(self.refresh)
+        self._select_first_sim()
+        self.refresh()
+        self.status.emit("Applied storyboard edits.")
+        return True
 
     def _ready_to_publish(self) -> bool:
         if self.document is None:
@@ -554,6 +718,8 @@ class CourseEditor(QWidget):
 
     def shutdown(self) -> None:
         self.filmstrip.shutdown()
+        if self._match_job is not None:
+            self._match_job.wait()
 
     def closeEvent(self, event) -> None:
         self.shutdown()
@@ -587,4 +753,7 @@ class CourseEditor(QWidget):
         self.page.refresh()
         self.filmstrip.refresh()
         self.sim_panel.refresh()
+        self.objectives.refresh()
+        self.warnings.refresh()
+        self.assets.refresh()
         self.center.setCurrentWidget(self.page)

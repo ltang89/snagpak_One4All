@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from one4all.course_editor.document import Selection
+from one4all.course_editor.objectives import ObjectiveTagPicker, course_objectives
 from one4all.course_editor.ops import (
     import_media,
     new_block,
@@ -357,6 +358,11 @@ class QuizBlockEditor(QWidget):
             layout.addLayout(row)
         add = QPushButton("Add answer")
         add.clicked.connect(lambda _c=False, q=question: self._add_option(q))
+        picker = ObjectiveTagPicker()
+        picker.setObjectName(f"QuestionObjectives-{question.id}")
+        picker.set_objectives(course_objectives(self.page.document.course), question.objectives)
+        picker.changed.connect(lambda ids, q=question: self._objectives(q, ids))
+        layout.addWidget(picker)
         layout.addWidget(add)
         return box
 
@@ -377,6 +383,9 @@ class QuizBlockEditor(QWidget):
 
     def _remove_option(self, question, option_id: str) -> None:
         self.page.document.edit("Remove answer", lambda: remove_option(question, option_id))
+
+    def _objectives(self, question, ids: list[str]) -> None:
+        self.page.document.edit("Tag question objectives", lambda: setattr(question, "objectives", list(ids)))
 
     def _add_question(self) -> None:
         block = self.block

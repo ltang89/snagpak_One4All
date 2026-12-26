@@ -23,6 +23,14 @@ def qapp():
     return _APP
 
 
+@pytest.fixture(autouse=True)
+def decline_library_adopt(monkeypatch):
+    """Opening a version 1 course offers the screenshot library. Tests decline unless they opt in."""
+    from one4all.course_editor.workspace import CourseEditor
+
+    monkeypatch.setattr(CourseEditor, "ask_adopt_library", lambda self: False)
+
+
 @pytest.fixture
 def data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("ONE4ALL_DATA_DIR", str(tmp_path / "data"))
