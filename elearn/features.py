@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from PIL import Image, ImageChops, ImageStat
 
 from elearn.edits import Edit, apply_edits
+from elearn.fingerprint import blank_masks
 
 WORK_SIDE = 160
 MATCH_SCORE = 14.0
@@ -21,10 +22,10 @@ class Location:
     score: float
 
 
-def locate(part: Image.Image, whole: Image.Image) -> Location | None:
+def locate(part: Image.Image, whole: Image.Image, masks=None) -> Location | None:
     """Return edits that turn *whole* into *part*, or None if they do not match."""
-    part_rgb = part.convert("RGB")
-    whole_rgb = whole.convert("RGB")
+    part_rgb = blank_masks(part, masks)
+    whole_rgb = blank_masks(whole, masks)
     candidates = []
     direct = _best_crop(part_rgb, whole_rgb)
     if direct is not None:

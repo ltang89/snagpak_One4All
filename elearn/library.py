@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from PIL import Image
 
-from elearn.diff import align_to, hotspot_changed
-from elearn.edits import Edit, apply_edits, map_rect, replayable
+from elearn.diff import hotspot_changed
+from elearn.edits import Edit, apply_edits, replayable
 from elearn.fingerprint import dhash_hex
-from elearn.model import Asset, CaptureInfo, Course
-from elearn.paths import confined_resolve, is_safe_media_path
+from elearn.model import Asset, CaptureInfo, Course, effective_masks
+from elearn.paths import confined_dest, confined_resolve, is_safe_media_path
+
+_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
 
 
 @dataclass
@@ -49,16 +52,35 @@ def root_asset(course: Course, asset_id: str) -> Asset:
     return current
 
 
+def require_id(value: str, kind: str) -> str:
+    if not isinstance(value, str) or not _ID.fullmatch(value):
+        raise ValueError(f"unsafe {kind} id {value!r}")
+    return value
+
+
 def asset_masks(course: Course, asset_id: str) -> list[dict]:
     masks = []
+    family = _family_ids(course, asset_id)
     for lesson in course.lessons:
         for block in lesson.blocks:
             if block.type != "sim":
                 continue
             for step in block.steps:
-                if step.asset == asset_id or (not step.asset and _step_file(course, step) == find_asset(course, asset_id).file):
-                    masks.extend(mask.to_dict() for mask in step.masks)
+                if step.asset in family or (not step.asset and _step_file(course, step) == find_asset(course, asset_id).file):
+                    masks.extend(mask.to_dict() for mask in effective_masks(block, step))
     return masks
+
+
+def _family_ids(course: Course, asset_id: str) -> set[str]:
+    root_id = root_asset(course, asset_id).id
+    found = {root_id}
+    for asset in course.assets:
+        try:
+            if root_asset(course, asset.id).id == root_id:
+                found.add(asset.id)
+        except (KeyError, ValueError):
+            continue
+    return found
 
 
 def add_asset(
@@ -79,8 +101,10 @@ def add_asset(
     with Image.open(path) as image:
         digest = dhash_hex(image)
     info = capture if isinstance(capture, CaptureInfo) else CaptureInfo.from_dict(capture or {})
+    chosen = asset_id or f"asset-{uuid.uuid4().hex[:10]}"
+    require_id(chosen, "asset")
     asset = Asset(
-        id=asset_id or f"asset-{uuid.uuid4().hex[:10]}",
+        id=chosen,
         file=file,
         dhash=digest,
         capture=info if info.present() else None,
@@ -132,12 +156,15 @@ def add_edit(
     *,
     asset_id: str | None = None,
 ) -> Asset:
+    require_id(source_id, "asset")
     source = find_asset(course, source_id)
+    if asset_id is not None:
+        require_id(asset_id, "asset")
     source_path = confined_resolve(Path(course_dir), source.file)
     with Image.open(source_path) as image:
         edited = apply_edits(image, edits)
-    name = f"media/{(asset_id or 'edit')}-{uuid.uuid4().hex[:8]}.png"
-    dest = Path(course_dir) / name
+    name = f"media/edit-{uuid.uuid4().hex[:8]}.png"
+    dest = confined_dest(Path(course_dir), name)
     dest.parent.mkdir(parents=True, exist_ok=True)
     edited.save(dest)
     return add_asset(
@@ -154,34 +181,48 @@ def add_edit(
 def replace_asset(course: Course, course_dir: str | Path, asset_id: str, new_file: str) -> ReplaceReport:
     """Replace the original capture and replay derived edits onto new files."""
     root = root_asset(course, asset_id)
+    require_id(root.id, "asset")
     if not is_safe_media_path(new_file):
         raise ValueError(f"unsafe media path {new_file!r}")
     new_path = confined_resolve(Path(course_dir), new_file)
     if not new_path.is_file():
         raise FileNotFoundError(new_file)
-    old_root_file = root.file
     old_images = {asset.id: _open(course_dir, asset.file) for asset in course.assets}
-    root.file = new_file
     with Image.open(new_path) as image:
-        root.dhash = dhash_hex(image)
-    report = ReplaceReport(asset_id=root.id, file=new_file, updated_assets=[root.id])
+        new_root = image.convert("RGB")
+        root_hash = dhash_hex(image)
+    planned: list[tuple[Asset, str, Image.Image, str]] = []
+    skipped: list[str] = []
     for asset in course.assets:
         if asset.id == root.id or root_asset(course, asset.id).id != root.id:
             continue
+        require_id(asset.id, "asset")
         if not replayable(asset.edits):
-            report.skipped_assets.append(asset.id)
+            skipped.append(asset.id)
             continue
-        with Image.open(new_path) as image:
-            replayed = apply_edits(image, _lineage_edits(course, asset))
-        name = f"media/{asset.id}-{uuid.uuid4().hex[:8]}.png"
-        dest = Path(course_dir) / name
+        replayed = apply_edits(new_root, _lineage_edits(course, asset))
+        name = f"media/edit-{uuid.uuid4().hex[:8]}.png"
+        confined_dest(Path(course_dir), name)
+        planned.append((asset, name, replayed, dhash_hex(replayed)))
+    new_images = {root.id: new_root}
+    for asset, _name, replayed, _digest in planned:
+        new_images[asset.id] = replayed
+    flags = _hotspot_flags(course, old_images, new_images)
+    written: list[tuple[Asset, str, str]] = []
+    for asset, name, replayed, digest in planned:
+        dest = confined_dest(Path(course_dir), name)
+        dest.parent.mkdir(parents=True, exist_ok=True)
         replayed.save(dest)
+        written.append((asset, name, digest))
+    root.file = new_file
+    root.dhash = root_hash
+    report = ReplaceReport(asset_id=root.id, file=new_file, updated_assets=[root.id], skipped_assets=skipped)
+    for asset, name, digest in written:
         asset.file = name
-        asset.dhash = dhash_hex(replayed)
+        asset.dhash = digest
         report.updated_assets.append(asset.id)
     resolve_asset_paths(course)
-    report.hotspot_flags = _hotspot_flags(course, course_dir, old_images, report.updated_assets)
-    del old_root_file
+    report.hotspot_flags = flags
     return report
 
 
@@ -267,28 +308,21 @@ def _step_file(course: Course, step) -> str:
     return step.screenshot
 
 
-def _hotspot_flags(course: Course, course_dir, old_images: dict, updated_ids: list[str]) -> list[HotspotFlag]:
+def _hotspot_flags(course: Course, old_images: dict, new_images: dict) -> list[HotspotFlag]:
     flags: list[HotspotFlag] = []
-    updated = set(updated_ids)
     for lesson in course.lessons:
         for block in lesson.blocks:
             if block.type != "sim":
                 continue
             for step in block.steps:
                 asset_id = step.asset
-                if asset_id not in updated:
+                if asset_id not in new_images:
                     continue
-                asset = find_asset(course, asset_id)
                 before = old_images.get(asset_id)
-                if before is None:
+                after = new_images.get(asset_id)
+                if before is None or after is None:
                     continue
-                after = _open(course_dir, asset.file)
-                aligned_before = align_to(before, after.size)
-                hotspot = step.hotspot.to_dict()
-                if before.size != after.size:
-                    mapped = map_rect(hotspot, asset.edits, inverse=False)
-                    flags.append(HotspotFlag(step.id, "image size changed", mapped or hotspot))
-                    continue
-                if hotspot_changed(aligned_before, after, hotspot, step.masks):
+                masks = [mask.to_dict() for mask in effective_masks(block, step)]
+                if hotspot_changed(before, after, step.hotspot.to_dict(), masks):
                     flags.append(HotspotFlag(step.id, "hotspot pixels changed"))
     return flags

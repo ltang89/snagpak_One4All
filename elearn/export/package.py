@@ -91,6 +91,25 @@ def _copy_media(course: Course, src_dir: Path, dest_dir: Path) -> list[str]:
     return copied
 
 
+def _export_schema_version(course: Course) -> int:
+    """Keep version 1 on the wire when the course uses none of the version 2 fields."""
+    if course.assets or course.rejected_matches:
+        return 2
+    for lesson in course.lessons:
+        if lesson.objectives:
+            return 2
+        for block in lesson.blocks:
+            if block.asset:
+                return 2
+            for question in block.questions:
+                if question.objectives:
+                    return 2
+            for step in block.steps:
+                if step.asset or step.objectives:
+                    return 2
+    return 1
+
+
 def _learner_course(course: Course) -> dict:
     """Drop library records so window titles and process names stay out of packages."""
     data = course.to_dict()
@@ -108,6 +127,7 @@ def _write_course_data(course: Course, dest_dir: Path) -> None:
     data = _learner_course(course)
     data["masks_burned"] = True
     data["language"] = normalize_language(course.language)
+    data["schema_version"] = _export_schema_version(course)
     payload = json.dumps(data, ensure_ascii=False)
     (dest_dir / "course-data.js").write_text(
         "window.COURSE_DATA = " + payload + ";\n",
