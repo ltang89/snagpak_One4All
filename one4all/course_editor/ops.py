@@ -99,6 +99,8 @@ def recorded_steps(session) -> list[SimStep]:
 
 def delete_steps(sim: Block, ids: set[str]) -> None:
     """Delete steps, shrinking any mask range that started or ended on one."""
+    if not ids or ids.issuperset(step.id for step in sim.steps):
+        raise ValueError("a simulation needs at least one step")
     order = [step.id for step in sim.steps]
     for mask in list(sim.masks):
         start = order.index(mask.from_step) if mask.from_step else 0
@@ -115,6 +117,8 @@ def delete_steps(sim: Block, ids: set[str]) -> None:
 
 
 def reorder_steps(sim: Block, ids: list[str]) -> None:
+    if sorted(ids) != sorted(step.id for step in sim.steps):
+        raise ValueError("step order must list every step once")
     reorder(sim.steps, ids)
     for mask in sim.masks:
         if mask.from_step and mask.to_step and ids.index(mask.from_step) > ids.index(mask.to_step):
@@ -204,6 +208,25 @@ def set_mask_hidden(step: SimStep, mask_id: str, hidden: bool) -> None:
     step.opt_out_masks = [item for item in step.opt_out_masks if item != mask_id]
     if hidden:
         step.opt_out_masks.append(mask_id)
+
+
+def adopt_recorded_media(session, media_dir: Path) -> list[SimStep]:
+    """Copy a recording into the course media folder and return captioned steps."""
+    steps = recorded_steps(session)
+    media_dir.mkdir(parents=True, exist_ok=True)
+    source_dir = Path(session.config.media_dir)
+    for step in steps:
+        name = Path(step.screenshot).name
+        source = source_dir / name
+        dest = media_dir / name
+        if source.is_file() and source.resolve() != dest.resolve():
+            shutil.copy2(source, dest)
+        for sidecar in source_dir.glob(f"{source.stem}*.json"):
+            target = media_dir / sidecar.name
+            if sidecar.is_file() and sidecar.resolve() != target.resolve():
+                shutil.copy2(sidecar, target)
+        step.screenshot = f"media/{name}"
+    return steps
 
 
 def _drop_sim_mask(sim: Block, mask: SimMask) -> None:

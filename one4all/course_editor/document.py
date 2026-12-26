@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from elearn.model import Block, Course, Lesson, SimStep, load_course, save_course
+from elearn.model import Block, Course, Lesson, SimStep, course_dir_from, load_course, save_course
 from one4all.course_editor.ops import new_id, new_lesson
 from one4all.qt import QObject, Signal
 
@@ -59,12 +59,15 @@ class CourseDocument(QObject):
 
     @classmethod
     def open(cls, folder: str | Path, parent: QObject | None = None) -> "CourseDocument":
-        return cls(Path(folder), load_course(folder), parent)
+        path = Path(folder)
+        return cls(course_dir_from(path), load_course(path), parent)
 
     @classmethod
     def create(cls, folder: str | Path, title: str, parent: QObject | None = None) -> "CourseDocument":
+        folder = Path(folder)
+        folder.mkdir(parents=True, exist_ok=True)
         course = Course(id=new_id("course"), title=title, lessons=[new_lesson("Lesson 1")])
-        save_course(course, Path(folder) / "course.json")
+        save_course(course, folder / "course.json")
         return cls(Path(folder), course, parent)
 
     # ------------------------------------------------------------ selection

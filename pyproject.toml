@@ -19,7 +19,7 @@ one4all = "one4all.app:main"
 snagpak = "one4all.app:main"
 
 [tool.setuptools]
-packages = ["one4all", "one4all.recorder", "elearn", "elearn.export"]
+packages = ["one4all", "one4all.recorder", "one4all.course_editor", "elearn", "elearn.export"]
 
 [tool.setuptools.package-data]
 one4all = ["logo.png"]
