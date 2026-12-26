@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 from pathlib import Path
 
 from elearn.export.package import PLAYER_DIR
@@ -26,7 +27,14 @@ def load_review(path: str | Path, course_id: str) -> dict:
     review_path = Path(path)
     if not review_path.is_file():
         return empty_review(course_id)
-    data = json.loads(review_path.read_text(encoding="utf-8"))
+    try:
+        data = json.loads(review_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"Ignoring unreadable review.json: {exc}", file=sys.stderr)
+        return empty_review(course_id)
+    if not isinstance(data, dict):
+        print("Ignoring unreadable review.json: review data must be an object", file=sys.stderr)
+        return empty_review(course_id)
     return normalize_review(data, course_id)
 
 

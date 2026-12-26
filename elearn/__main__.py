@@ -40,7 +40,11 @@ def main(argv: list[str] | None = None) -> int:
         print(args.out_docx)
         return 0
     if args.command == "storyboard-import":
-        report = import_storyboard(args.course_dir, args.docx, apply=args.apply)
+        try:
+            report = import_storyboard(args.course_dir, args.docx, apply=args.apply)
+        except Exception as exc:
+            print(f"storyboard import failed: {exc}", file=sys.stderr)
+            return 1
         print(report.text())
         return 0
     return 1

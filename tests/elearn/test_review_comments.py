@@ -72,6 +72,18 @@ def test_review_json_round_trip(tmp_path):
     assert loaded["comments"][0]["author"] == "Sam"
 
 
+def test_preview_opens_when_review_json_is_malformed(tmp_path):
+    course = tmp_path / "course"
+    shutil.copytree(DEMO_COURSE, course)
+    (course / "review.json").write_text("{bad", encoding="utf-8")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("webbrowser.open", lambda *args, **kwargs: True)
+        index = open_course_preview(course)
+    assert index.is_file()
+    data = (index.parent / "review-data.js").read_text(encoding="utf-8")
+    assert '"comments": []' in data
+
+
 def test_preview_build_loads_saved_review(tmp_path):
     course = tmp_path / "course"
     shutil.copytree(DEMO_COURSE, course)

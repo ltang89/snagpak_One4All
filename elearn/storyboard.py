@@ -1,18 +1,23 @@
 """Word storyboard export and reimport for subject-matter-expert review.
 
 Each editable field is a Word content control whose tag is a stable id
-(``block:<id>:text``, ``step:<id>:caption``, and so on). The exported text is
-stored in the document, so a reimport can tell an SME edit from a later course
-edit and report a conflict instead of overwriting.
+(``block:<id>:text``, ``step:<id>:caption``, and so on). The baseline used on
+reimport is a ledger written beside the course at export time. Values stored
+inside the returned document are not trusted.
 """
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
+import re
+import uuid
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from lxml import etree
 
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -26,9 +31,20 @@ from elearn.model import Course, course_dir_from, effective_masks, load_course, 
 from elearn.paths import confined_resolve
 from elearn.richtext import clean_text, edit_html, squash, to_text
 
-SNAPSHOT_PART = "customXml/one4all-storyboard.json"
+LEDGER_DIR = "storyboard-exports"
+EXPORT_ID_TAG = "export-id"
 THUMB_WIDTH = 320
+MAX_DOCX_BYTES = 20 * 1024 * 1024
+MAX_PART_BYTES = 8 * 1024 * 1024
+MAX_TOTAL_BYTES = 32 * 1024 * 1024
+MAX_PARTS = 256
+_EXPORT_ID = re.compile(r"^[a-f0-9]{32}$")
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+_XML_PARSER = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False, dtd_validation=False)
+
+
+class StoryboardError(ValueError):
+    """Raised when a storyboard cannot be imported safely."""
 
 
 @dataclass
@@ -82,13 +98,13 @@ def export_storyboard(course_path: str | Path, out_docx: str | Path) -> Path:
                 document.add_paragraph(objective, style="List Bullet")
         for block in lesson.blocks:
             _write_block(document, course_dir, block, snapshot)
-    payload = {"course_id": course.id, "fields": snapshot}
-    snapshot_paragraph = document.add_paragraph()
-    _hidden_snapshot(snapshot_paragraph, json.dumps(payload, ensure_ascii=False))
+    export_id = uuid.uuid4().hex
+    id_paragraph = document.add_paragraph()
+    _hidden_snapshot(id_paragraph, export_id, EXPORT_ID_TAG)
     out = Path(out_docx)
     out.parent.mkdir(parents=True, exist_ok=True)
     document.save(out)
-    _store_snapshot(out, payload)
+    _write_ledger(course_dir, export_id, course.id, snapshot)
     return out
 
 
@@ -105,21 +121,26 @@ def import_storyboard(
     """
     course_dir = course_dir_from(course_path)
     course = load_course(course_dir)
-    returned = _read_fields(Path(docx_path))
-    snapshot = _read_snapshot(Path(docx_path), returned)
-    returned.pop("snapshot", None)
-    if snapshot.get("course_id") and snapshot["course_id"] != course.id:
-        raise ValueError("this storyboard belongs to a different course")
-    baseline = snapshot.get("fields") or {}
+    returned, export_id = _read_fields(Path(docx_path))
+    ledger = _load_ledger(course_dir, export_id, course.id)
+    if ledger is not None:
+        _check_controls(returned, ledger)
+    baseline = None if ledger is None else {item["id"]: item["value"] for item in ledger["fields"]}
     current = _current_fields(course)
     report = ImportReport()
     pending: list[tuple[str, str]] = []
-    for item_id, after in returned.items():
+    for item in returned:
+        item_id = item["id"]
+        after = item["value"]
         if item_id not in current:
             report.changes.append(Change(item_id, item_id, "", after, "missing"))
             continue
         before = current[item_id]
-        exported = baseline.get(item_id, before)
+        if baseline is None:
+            status = "unchanged" if _same(item_id, after, before) else "conflict"
+            report.changes.append(Change(item_id, _label(item_id), before, after, status))
+            continue
+        exported = baseline[item_id]
         if _same(item_id, after, exported) or _same(item_id, after, before):
             report.changes.append(Change(item_id, _label(item_id), before, after, "unchanged"))
             continue
@@ -285,8 +306,8 @@ def _fill(paragraph, item_id: str, text: str) -> None:
     shade.append(shading)
 
 
-def _hidden_snapshot(paragraph, text: str) -> None:
-    _fill(paragraph, "snapshot", text)
+def _hidden_snapshot(paragraph, text: str, item_id: str = "snapshot") -> None:
+    _fill(paragraph, item_id, text)
     for node in paragraph._p.iter(qn("w:r")):
         props = node.find(qn("w:rPr"))
         if props is None:
@@ -301,55 +322,134 @@ def _picture(cell, png: bytes) -> None:
     run.add_picture(io.BytesIO(png), width=Inches(2.4))
 
 
-def _store_snapshot(path: Path, snapshot: dict) -> None:
-    payload = json.dumps(snapshot, ensure_ascii=False, indent=2).encode("utf-8")
-    temporary = path.with_suffix(".docx.tmp")
-    with zipfile.ZipFile(path, "r") as source, zipfile.ZipFile(temporary, "w") as dest:
-        for item in source.infolist():
-            if item.filename != SNAPSHOT_PART:
-                dest.writestr(item, source.read(item.filename))
-        dest.writestr(SNAPSHOT_PART, payload)
-    temporary.replace(path)
+def _write_ledger(course_dir: Path, export_id: str, course_id: str, snapshot: dict[str, str]) -> Path:
+    fields = [
+        {"id": item_id, "kind": item_id.split(":", 1)[0], "position": index, "value": value}
+        for index, (item_id, value) in enumerate(snapshot.items())
+    ]
+    ledger = {"export_id": export_id, "course_id": course_id, "fields": fields}
+    ledger["sha256"] = _ledger_hash(ledger)
+    folder = course_dir / LEDGER_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{export_id}.json"
+    path.write_text(json.dumps(ledger, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return path
 
 
-def _read_snapshot(path: Path, fields: dict[str, str] | None = None) -> dict:
-    with zipfile.ZipFile(path) as archive:
-        if SNAPSHOT_PART in archive.namelist():
-            return json.loads(archive.read(SNAPSHOT_PART).decode("utf-8"))
-    raw = (fields or {}).get("snapshot") or ""
-    if not raw:
-        return {}
+def _ledger_hash(ledger: dict) -> str:
+    body = {key: ledger[key] for key in ("export_id", "course_id", "fields")}
+    payload = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _load_ledger(course_dir: Path, export_id: str, course_id: str) -> dict | None:
+    if not export_id or not _EXPORT_ID.match(export_id):
+        return None
+    path = course_dir / LEDGER_DIR / f"{export_id}.json"
+    if not path.is_file():
+        return None
     try:
-        data = json.loads(raw)
-    except json.JSONDecodeError:
-        return {}
-    return data if isinstance(data, dict) else {}
+        ledger = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise StoryboardError("the storyboard export record is unreadable") from exc
+    if not isinstance(ledger, dict) or ledger.get("sha256") != _ledger_hash(ledger):
+        raise StoryboardError("the storyboard export record was changed")
+    if ledger.get("course_id") != course_id or ledger.get("export_id") != export_id:
+        raise StoryboardError("this storyboard belongs to a different course")
+    return ledger
 
 
-def _read_fields(path: Path) -> dict[str, str]:
-    document = Document(path)
-    found: dict[str, str] = {}
-    for sdt in document.element.body.iter(qn("w:sdt")):
+def _check_controls(returned: list[dict], ledger: dict) -> None:
+    expected = ledger["fields"]
+    if len(returned) != len(expected):
+        raise StoryboardError("the storyboard fields do not match the export record")
+    seen: set[str] = set()
+    for index, (item, field) in enumerate(zip(returned, expected)):
+        if item["id"] in seen:
+            raise StoryboardError(f"duplicate storyboard id {item['id']}")
+        seen.add(item["id"])
+        if item["id"] != field["id"] or item["position"] != field["position"] or index != field["position"]:
+            raise StoryboardError("a storyboard field id does not match its export position")
+        if item["kind"] != field["kind"]:
+            raise StoryboardError("a storyboard field does not match its export type")
+
+
+def _read_fields(path: Path) -> tuple[list[dict], str]:
+    xml = _read_document_xml(path)
+    if b"<!DOCTYPE" in xml or b"<!ENTITY" in xml:
+        raise StoryboardError("the storyboard contains an XML entity declaration")
+    try:
+        root = etree.fromstring(xml, _XML_PARSER)
+    except etree.XMLSyntaxError as exc:
+        raise StoryboardError("the storyboard document XML is not valid") from exc
+    found: list[dict] = []
+    export_id = ""
+    seen: set[str] = set()
+    for sdt in root.iter(f"{{{_W}}}sdt"):
         tag = sdt.find(f"./{{{_W}}}sdtPr/{{{_W}}}tag")
         if tag is None:
             continue
-        item_id = tag.get(qn("w:val")) or ""
-        if not item_id or item_id in found or item_id == "snapshot":
-            if item_id == "snapshot" and "snapshot" not in found:
-                found[item_id] = _sdt_text(sdt)
+        item_id = tag.get(f"{{{_W}}}val") or ""
+        if item_id == EXPORT_ID_TAG:
+            export_id = _sdt_text(sdt)
             continue
-        found[item_id] = _sdt_text(sdt)
-    return found
+        if not item_id or item_id == "snapshot":
+            continue
+        if item_id in seen:
+            raise StoryboardError(f"duplicate storyboard id {item_id}")
+        seen.add(item_id)
+        if _has_unresolved_entity(sdt):
+            raise StoryboardError(f"storyboard field {item_id} contains an unresolved XML entity")
+        found.append({
+            "id": item_id,
+            "kind": item_id.split(":", 1)[0],
+            "position": len(found),
+            "value": _sdt_text(sdt),
+        })
+    return found, export_id
+
+
+def _read_document_xml(path: Path) -> bytes:
+    if not path.is_file():
+        raise StoryboardError("storyboard file is missing")
+    if path.stat().st_size > MAX_DOCX_BYTES:
+        raise StoryboardError("storyboard file is too large")
+    try:
+        archive = zipfile.ZipFile(path)
+    except zipfile.BadZipFile as exc:
+        raise StoryboardError("storyboard is not a Word document") from exc
+    with archive:
+        infos = archive.infolist()
+        if len(infos) > MAX_PARTS:
+            raise StoryboardError("storyboard has too many parts")
+        total = 0
+        for info in infos:
+            if info.file_size > MAX_PART_BYTES or info.compress_size > MAX_DOCX_BYTES:
+                raise StoryboardError("storyboard part is too large")
+            total += info.file_size
+            if total > MAX_TOTAL_BYTES:
+                raise StoryboardError("storyboard is too large when unpacked")
+        try:
+            xml = archive.read("word/document.xml")
+        except KeyError as exc:
+            raise StoryboardError("storyboard is not a Word document") from exc
+    if len(xml) > MAX_PART_BYTES:
+        raise StoryboardError("storyboard part is too large")
+    return xml
+
+
+def _has_unresolved_entity(sdt) -> bool:
+    return any(isinstance(node, etree._Entity) for node in sdt.iter())
 
 
 def _sdt_text(sdt) -> str:
     parts: list[str] = []
     for node in sdt.iter():
-        if node.tag == qn("w:t") and node.text:
+        if node.tag == f"{{{_W}}}t" and node.text:
             parts.append(node.text)
-        elif node.tag == qn("w:br"):
+        elif node.tag == f"{{{_W}}}br":
             parts.append("\n")
-        elif node.tag == qn("w:tab"):
+        elif node.tag == f"{{{_W}}}tab":
             parts.append("\t")
     return clean_text("".join(parts)).strip()
 

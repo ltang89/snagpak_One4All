@@ -38,8 +38,12 @@ def test_export_web_cli_writes_player_index(tmp_path):
 def test_export_storyboard_cli_writes_docx(tmp_path):
     from one4all.app import main
 
+    import shutil
+
+    course = tmp_path / "course"
+    shutil.copytree(ROOT / "elearn" / "examples" / "demo_course", course)
     out = tmp_path / "demo-storyboard.docx"
-    assert main(["--export-storyboard", str(ROOT / "elearn" / "examples" / "demo_course"), str(out)]) == 0
+    assert main(["--export-storyboard", str(course), str(out)]) == 0
     assert out.is_file() and out.stat().st_size > 1000
 
 
