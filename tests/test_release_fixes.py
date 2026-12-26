@@ -281,6 +281,7 @@ def test_deb_depends_include_qtdbus():
     text = open(path, encoding="utf-8").read()
     depends = [ln for ln in text.splitlines() if ln.startswith("Depends:")]
     assert depends and "python3-pyside6" not in depends[0]
+    assert "python3-docx" in depends[0] and "python3-lxml" in depends[0]
     assert "PySide6" in text
     recommends = [ln for ln in text.splitlines() if ln.startswith("Recommends:")]
     assert all("qtdbus" not in ln for ln in recommends)

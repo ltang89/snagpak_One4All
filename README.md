@@ -187,7 +187,14 @@ one4all --capture window
 one4all --capture fullscreen
 one4all --library             # open the Library view
 one4all --version
+one4all --export-storyboard COURSE_DIR storyboard.docx
+one4all --import-storyboard COURSE_DIR storyboard.docx
+python -m elearn storyboard COURSE_DIR storyboard.docx
+python -m elearn storyboard-import COURSE_DIR storyboard.docx
+python -m elearn storyboard-import COURSE_DIR storyboard.docx --apply
 ```
+
+Preview opens the course with review mode. A browser cannot write beside a local file, so comments stay in the page until you download `review.json` and save it next to `course.json`. Import that file to continue a review. Web, SCORM, and cmi5 packages do not include review comments.
 
 ## Development
 
