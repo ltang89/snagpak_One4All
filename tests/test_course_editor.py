@@ -296,3 +296,267 @@ def test_resize_handle_changes_hotspot_size(qapp, tmp_path):
     assert (grown.w, grown.h) == (48, 26)
     moved = _resized(Rect(10, 10, 40, 20), "nw", 4, 2, (200, 200))
     assert (moved.x, moved.y, moved.w, moved.h) == (14, 12, 36, 18)
+
+
+def _disk_caption(folder: Path) -> str:
+    course = load_course(folder)
+    for lesson in course.lessons:
+        for block in lesson.blocks:
+            if block.type == "sim" and block.steps:
+                return block.steps[0].caption
+    raise AssertionError("no simulation step")
+
+
+def _mark_dirty(editor: CourseEditor, caption: str) -> None:
+    step = editor.document.step
+    editor.document.edit("Edit caption", lambda: setattr(step, "caption", caption))
+    assert editor.document.dirty
+
+
+def test_open_and_new_prompt_before_leaving_unsaved_course(qapp, tmp_path, monkeypatch):
+    first = _copy_demo(tmp_path)
+    second = tmp_path / "other"
+    shutil.copytree(DEMO, second)
+    editor = CourseEditor()
+    editor.open_course(first)
+    original = _disk_caption(first)
+    _mark_dirty(editor, "UNSAVED OPEN")
+
+    monkeypatch.setattr(editor, "ask_save_choice", lambda: "cancel")
+    editor.open_course(second)
+    assert editor.document.folder == first
+    assert editor.document.step.caption == "UNSAVED OPEN"
+    assert _disk_caption(first) == original
+
+    monkeypatch.setattr(editor, "ask_save_choice", lambda: "discard")
+    editor.open_course(second)
+    assert editor.document.folder == second
+    assert _disk_caption(first) == original
+
+    editor.open_course(first)
+    _mark_dirty(editor, "SAVE THEN OPEN")
+    monkeypatch.setattr(editor, "ask_save_choice", lambda: "save")
+    editor.open_course(second)
+    assert editor.document.folder == second
+    assert _disk_caption(first) == "SAVE THEN OPEN"
+
+    editor.open_course(first)
+    _mark_dirty(editor, "UNSAVED NEW")
+    monkeypatch.setattr(editor, "ask_save_choice", lambda: "cancel")
+    editor.new_course(tmp_path / "fresh", "Fresh")
+    assert editor.document.folder == first
+    assert editor.document.dirty
+    editor.close()
+
+
+def test_switching_workspace_keeps_unsaved_course_in_memory(qapp, data_dir, tmp_path, monkeypatch):
+    from one4all.config import Settings
+    from one4all.library import Library
+    from one4all.main_window import MainWindow
+
+    folder = _copy_demo(tmp_path)
+    window = MainWindow(Library(), Settings())
+    window.open_course(folder)
+    original = _disk_caption(folder)
+    _mark_dirty(window.course_editor, "UNSAVED TAB")
+    prompted = []
+    monkeypatch.setattr(window.course_editor, "ask_save_choice", lambda: prompted.append("asked") or "cancel")
+    window.show_editor()
+    window.show_library()
+    window.show_course()
+    assert prompted == []
+    assert window.course_editor.document.dirty
+    assert window.course_editor.document.step.caption == "UNSAVED TAB"
+    assert _disk_caption(folder) == original
+    window.course_editor.document.edit(
+        "Revert caption",
+        lambda: setattr(window.course_editor.document.step, "caption", original),
+    )
+    window.close()
+
+
+def test_close_prompts_and_cancel_keeps_the_window(qapp, data_dir, tmp_path, monkeypatch):
+    from one4all.config import Settings
+    from one4all.library import Library
+    from one4all.main_window import MainWindow
+
+    folder = _copy_demo(tmp_path)
+    window = MainWindow(Library(), Settings())
+    window.show()
+    window.open_course(folder)
+    original = _disk_caption(folder)
+    _mark_dirty(window.course_editor, "UNSAVED CLOSE")
+    monkeypatch.setattr(window.course_editor, "ask_save_choice", lambda: "cancel")
+    window.close()
+    qapp.processEvents()
+    assert window.isVisible()
+    assert window.course_editor.document.step.caption == "UNSAVED CLOSE"
+    assert _disk_caption(folder) == original
+
+    monkeypatch.setattr(window.course_editor, "ask_save_choice", lambda: "discard")
+    window.close()
+    qapp.processEvents()
+    assert not window.isVisible()
+    assert _disk_caption(folder) == original
+
+
+def test_failed_save_cancels_open_new_and_close(qapp, data_dir, tmp_path, monkeypatch):
+    from one4all.config import Settings
+    from one4all.library import Library
+    from one4all.main_window import MainWindow
+
+    first = _copy_demo(tmp_path)
+    second = tmp_path / "other"
+    shutil.copytree(DEMO, second)
+    editor = CourseEditor()
+    editor.open_course(first)
+    _mark_dirty(editor, "KEEP OPEN")
+    monkeypatch.setattr(editor, "ask_save_choice", lambda: "save")
+    monkeypatch.setattr(editor, "save", lambda: None)
+    editor.open_course(second)
+    assert editor.document.folder == first
+    assert editor.document.step.caption == "KEEP OPEN"
+    editor.new_course(tmp_path / "fresh-fail", "Fresh")
+    assert editor.document.folder == first
+    assert editor.document.dirty
+    editor.close()
+
+    window = MainWindow(Library(), Settings())
+    window.show()
+    window.open_course(first)
+    _mark_dirty(window.course_editor, "KEEP CLOSE")
+    monkeypatch.setattr(window.course_editor, "ask_save_choice", lambda: "save")
+    monkeypatch.setattr(window.course_editor, "save", lambda: None)
+    window.close()
+    qapp.processEvents()
+    assert window.isVisible()
+    assert window.course_editor.document.step.caption == "KEEP CLOSE"
+    window.course_editor.ask_save_choice = lambda: "discard"
+    window.close()
+
+
+def test_alt_step_shortcuts_ignore_text_focus(qapp, tmp_path):
+    editor = CourseEditor()
+    editor.resize(1200, 800)
+    editor.show()
+    editor.open_course(_copy_demo(tmp_path))
+    qapp.processEvents()
+    first = editor.document.selection.step
+    editor.sim_panel.caption.setFocus()
+    qapp.processEvents()
+    from one4all.qt import QShortcut
+
+    for shortcut in editor.findChildren(QShortcut):
+        if shortcut.key() == QKeySequence("Alt+Down"):
+            shortcut.activated.emit()
+    qapp.processEvents()
+    assert editor.document.selection.step == first
+
+    editor.sim_panel.answers.setFocus()
+    qapp.processEvents()
+    for shortcut in editor.findChildren(QShortcut):
+        if shortcut.key() == QKeySequence("Alt+Down"):
+            shortcut.activated.emit()
+    qapp.processEvents()
+    assert editor.document.selection.step == first
+
+    editor.stage.setFocus()
+    qapp.processEvents()
+    for shortcut in editor.findChildren(QShortcut):
+        if shortcut.key() == QKeySequence("Alt+Down"):
+            shortcut.activated.emit()
+    qapp.processEvents()
+    assert editor.document.selection.step != first
+    editor.close()
+
+
+def test_save_reports_oserror_and_keeps_course_dirty(qapp, tmp_path, monkeypatch):
+    editor = CourseEditor()
+    editor.open_course(_copy_demo(tmp_path))
+    _mark_dirty(editor, "STILL DIRTY")
+    seen = []
+
+    def boom():
+        raise OSError("disk is read-only")
+
+    monkeypatch.setattr(editor.document, "save", boom)
+    monkeypatch.setattr(
+        "one4all.course_editor.workspace.QMessageBox.warning",
+        lambda *args, **kwargs: seen.append(args[2] if len(args) > 2 else kwargs.get("text", "")),
+    )
+    assert editor.save() is None
+    assert editor.document.dirty
+    assert editor.document.step.caption == "STILL DIRTY"
+    assert seen and "read-only" in seen[0]
+    editor.close()
+
+
+def _write_big_course(folder: Path, count: int = 200) -> Path:
+    from PIL import Image
+
+    media = folder / "media"
+    media.mkdir(parents=True)
+    steps = []
+    for index in range(count):
+        name = f"step{index:03d}.png"
+        Image.new("RGB", (1920, 1080), (index % 255, 40, 90)).save(media / name)
+        steps.append(
+            {
+                "id": f"step-{index}",
+                "screenshot": f"media/{name}",
+                "hotspot": {"x": 20, "y": 20, "w": 80, "h": 40},
+                "action": "click",
+                "caption": f"Step {index}",
+                "hint": "",
+                "accepted_answers": [],
+                "field_name": "",
+                "key": "",
+                "masks": [],
+                "opt_out_masks": [],
+            }
+        )
+    course = {
+        "schema_version": 1,
+        "id": "course-big",
+        "title": "Big course",
+        "language": "en",
+        "lessons": [
+            {
+                "id": "lesson-1",
+                "title": "Lesson",
+                "blocks": [{"id": "sim-1", "type": "sim", "title": "Sim", "steps": steps, "masks": []}],
+            }
+        ],
+    }
+    (folder / "course.json").write_text(__import__("json").dumps(course), encoding="utf-8")
+    return folder
+
+
+def test_large_course_selection_and_cached_open_stay_within_budget(qapp, tmp_path):
+    import time
+
+    folder = _write_big_course(tmp_path / "big")
+    warm = CourseEditor()
+    warm.resize(1400, 900)
+    warm.show()
+    warm.open_course(folder)
+    qapp.processEvents()
+    warm.close()
+
+    editor = CourseEditor()
+    editor.resize(1400, 900)
+    editor.show()
+    started = time.perf_counter()
+    editor.open_course(folder)
+    qapp.processEvents()
+    open_s = time.perf_counter() - started
+    assert editor.filmstrip.count() == 200
+
+    step_ids = [step.id for step in editor.document.block.steps]
+    started = time.perf_counter()
+    editor.document.select_step(step_ids[1])
+    qapp.processEvents()
+    select_s = time.perf_counter() - started
+    editor.close()
+    assert select_s < 0.100, f"selection took {select_s:.3f}s"
+    assert open_s < 1.5, f"cached open took {open_s:.3f}s"

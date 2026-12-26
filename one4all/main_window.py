@@ -288,14 +288,12 @@ class MainWindow(QMainWindow):
         self.editor.refresh_tray()
 
     def show_editor(self):
-        self.course_editor.save_if_dirty()
         self.sidebar_panel.show()
         self.stack.setCurrentWidget(self.editor)
         self.act_editor.setChecked(True)
 
     def show_library(self):
         self.editor.save_current()
-        self.course_editor.save_if_dirty()
         self.library_view.refresh()
         self.sidebar_panel.show()
         self.stack.setCurrentWidget(self.library_view)
@@ -467,7 +465,8 @@ class MainWindow(QMainWindow):
         if document is None:
             QMessageBox.information(self, "Course", "Open or create a course before adding a simulation.")
             return
-        self.course_editor.save_if_dirty()
+        if not self.course_editor.save_if_dirty():
+            return
         self._start_course_recording(document.folder, mode="append", insert_at=index)
 
     def _rerecord_course_range(self, from_step: str, to_step: str):
@@ -475,7 +474,8 @@ class MainWindow(QMainWindow):
         block = document.block if document is not None else None
         if document is None or block is None:
             return
-        self.course_editor.save_if_dirty()
+        if not self.course_editor.save_if_dirty():
+            return
         self._start_course_recording(
             document.folder, mode="rerecord", record_range=(block.id, from_step, to_step)
         )
@@ -484,7 +484,7 @@ class MainWindow(QMainWindow):
         self.hide()
         try:
             self.course_editor.replace_current_screen()
-            self.course_editor.save_if_dirty()
+            self.course_editor.save()
         except Exception as exc:
             QMessageBox.warning(self, "Replace screen", str(exc))
         finally:
@@ -848,11 +848,13 @@ class MainWindow(QMainWindow):
             self.add_capture(img, title=Path(path).stem, source="file", action="editor")
 
     def closeEvent(self, e):
+        if not self.course_editor.confirm_leave():
+            e.ignore()
+            return
         self._shutdown_recorder()
         if getattr(self, "_win_hotkey", None) is not None:
             self._win_hotkey.unregister()
         self.editor.shutdown()
-        self.course_editor.save_if_dirty()
         self.settings.save()
         super().closeEvent(e)
 

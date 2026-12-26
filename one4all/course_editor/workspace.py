@@ -160,7 +160,8 @@ class CourseEditor(QWidget):
         return self._holder.document
 
     def open_course(self, folder: str | Path) -> None:
-        self.save_if_dirty()
+        if not self.confirm_leave():
+            return
         self._holder.document = CourseDocument.open(folder, self)
         self._holder.document.changed.connect(self.refresh)
         self._select_first_sim()
@@ -168,7 +169,8 @@ class CourseEditor(QWidget):
         self.status.emit(f"Opened {Path(folder).name}")
 
     def new_course(self, folder: str | Path, title: str = "Untitled course") -> None:
-        self.save_if_dirty()
+        if not self.confirm_leave():
+            return
         self._holder.document = CourseDocument.create(folder, title, self)
         self._holder.document.changed.connect(self.refresh)
         self.refresh()
@@ -181,12 +183,49 @@ class CourseEditor(QWidget):
         except CourseValidationError as exc:
             QMessageBox.warning(self, "Save course", "\n".join(exc.errors))
             return None
+        except OSError as exc:
+            QMessageBox.warning(self, "Save course", str(exc))
+            return None
         self.status.emit(f"Saved {path}")
         return path
 
-    def save_if_dirty(self) -> None:
-        if self.document is not None and self.document.dirty:
-            self.save()
+    def ask_save_choice(self) -> str:
+        """Ask whether to save the open course. Returns save, discard, or cancel."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Save course")
+        box.setText("Save changes to this course?")
+        box.setStandardButtons(
+            QMessageBox.StandardButton.Save
+            | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel
+        )
+        box.setDefaultButton(QMessageBox.StandardButton.Save)
+        discard = box.button(QMessageBox.StandardButton.Discard)
+        if discard is not None:
+            discard.setText("Don't Save")
+        answer = box.exec()
+        if answer == QMessageBox.StandardButton.Save:
+            return "save"
+        if answer == QMessageBox.StandardButton.Discard:
+            return "discard"
+        return "cancel"
+
+    def confirm_leave(self) -> bool:
+        """Return True when the current course can be replaced or closed."""
+        if self.document is None or not self.document.dirty:
+            return True
+        choice = self.ask_save_choice()
+        if choice == "cancel":
+            return False
+        if choice == "save":
+            return self.save() is not None
+        return True
+
+    def save_if_dirty(self) -> bool:
+        if self.document is None or not self.document.dirty:
+            return True
+        return self.save() is not None
 
     def undo(self) -> None:
         if self.document is not None:
@@ -398,8 +437,8 @@ class CourseEditor(QWidget):
             ("Ctrl+Shift+Z", self.redo),
             ("Ctrl+Y", self.redo),
             ("Ctrl+P", self.preview),
-            ("Alt+Down", lambda: self.sim_panel.select_relative_step(1)),
-            ("Alt+Up", lambda: self.sim_panel.select_relative_step(-1)),
+            ("Alt+Down", lambda: self._step_shortcut(1)),
+            ("Alt+Up", lambda: self._step_shortcut(-1)),
             ("Return", self._edit_caption),
             ("Enter", self._edit_caption),
             ("Ctrl+0", self.stage.fit),
@@ -437,6 +476,11 @@ class CourseEditor(QWidget):
 
     def _show_zoom(self, zoom: float) -> None:
         self.zoom_label.setText(f"{round(zoom * 100)}%")
+
+    def _step_shortcut(self, delta: int) -> None:
+        if self._field_has_focus():
+            return
+        self.sim_panel.select_relative_step(delta)
 
     def _edit_caption(self) -> None:
         if self.document is not None and self.document.step is not None:
