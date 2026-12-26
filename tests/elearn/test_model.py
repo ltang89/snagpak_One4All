@@ -25,7 +25,7 @@ from elearn_support import DEMO_COURSE, load_demo
 def test_demo_course_loads_and_validates():
     demo_course = load_demo()
     assert demo_course.title == "Acme Orders Basics"
-    assert demo_course.schema_version == 1
+    assert demo_course.schema_version == 2
     assert validate_course(demo_course) == []
     sim = demo_course.find_sim("sim-create-order")
     assert sim is not None

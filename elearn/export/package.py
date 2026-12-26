@@ -11,6 +11,7 @@ from xml.sax.saxutils import escape
 
 from elearn.language import normalize_language
 from elearn.masks import apply_masks
+from elearn.library import resolve_asset_paths
 from elearn.model import Course, course_dir_from, effective_masks, load_course
 from elearn.paths import UnsafeMediaPath, confined_dest, confined_resolve
 from elearn.sanitize import sanitize_course_html
@@ -90,10 +91,43 @@ def _copy_media(course: Course, src_dir: Path, dest_dir: Path) -> list[str]:
     return copied
 
 
-def _write_course_data(course: Course, dest_dir: Path) -> None:
+def _export_schema_version(course: Course) -> int:
+    """Keep version 1 on the wire when the course uses none of the version 2 fields."""
+    if course.assets or course.rejected_matches:
+        return 2
+    for lesson in course.lessons:
+        if lesson.objectives:
+            return 2
+        for block in lesson.blocks:
+            if block.asset:
+                return 2
+            for question in block.questions:
+                if question.objectives:
+                    return 2
+            for step in block.steps:
+                if step.asset or step.objectives:
+                    return 2
+    return 1
+
+
+def _learner_course(course: Course) -> dict:
+    """Drop library records so window titles and process names stay out of packages."""
     data = course.to_dict()
+    data.pop("assets", None)
+    data.pop("rejected_matches", None)
+    for lesson in data.get("lessons") or []:
+        for block in lesson.get("blocks") or []:
+            block.pop("asset", None)
+            for step in block.get("steps") or []:
+                step.pop("asset", None)
+    return data
+
+
+def _write_course_data(course: Course, dest_dir: Path) -> None:
+    data = _learner_course(course)
     data["masks_burned"] = True
     data["language"] = normalize_language(course.language)
+    data["schema_version"] = _export_schema_version(course)
     payload = json.dumps(data, ensure_ascii=False)
     (dest_dir / "course-data.js").write_text(
         "window.COURSE_DATA = " + payload + ";\n",
@@ -108,6 +142,7 @@ def _write_course_data(course: Course, dest_dir: Path) -> None:
 def _stage_player(course: Course, src_dir: Path, dest_dir: Path) -> list[str]:
     dest_dir.mkdir(parents=True, exist_ok=True)
     course.language = normalize_language(course.language)
+    resolve_asset_paths(course)
     sanitize_course_html(course)
     files = []
     for name in PLAYER_FILES:

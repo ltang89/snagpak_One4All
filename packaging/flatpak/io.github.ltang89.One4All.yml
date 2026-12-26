@@ -95,6 +95,7 @@ modules:
     build-commands:
       - install -d ${FLATPAK_DEST}/lib/one4all ${FLATPAK_DEST}/bin
       - cp -r one4all ${FLATPAK_DEST}/lib/one4all/
+      - cp -r elearn ${FLATPAK_DEST}/lib/one4all/
       - install -Dm755 packaging/flatpak/one4all.sh ${FLATPAK_DEST}/bin/one4all
       - install -Dm755 packaging/flatpak/one4all.sh ${FLATPAK_DEST}/bin/snagpak
       - install -Dm644 packaging/one4all.desktop ${FLATPAK_DEST}/share/applications/${FLATPAK_ID}.desktop
