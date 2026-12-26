@@ -72,12 +72,6 @@ jobs:
           PYTHONFAULTHANDLER: "1"
         run: python -X faulthandler -m pytest -q --no-header -p no:cacheprovider tests
 
-      - name: Diagnose live right-click recording
-        env:
-          QT_QPA_FONTDIR: C:\Windows\Fonts
-          PYTHONFAULTHANDLER: "1"
-        run: python -X faulthandler scripts/windows_right_click_repro.py
-
       - name: Clean quit offscreen app
         env:
           QT_QPA_PLATFORM: offscreen

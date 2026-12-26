@@ -83,11 +83,16 @@ class PynputHooks:
     def _safe(self, fn) -> None:
         try:
             fn()
-        except Exception:
+        except Exception as exc:
             log.exception("Recorder hook callback failed")
             if self._on_error is not None:
                 try:
-                    self._on_error()
+                    self._on_error(exc)
+                except TypeError:
+                    try:
+                        self._on_error()
+                    except Exception:
+                        log.exception("Recorder error handler failed")
                 except Exception:
                     log.exception("Recorder error handler failed")
 

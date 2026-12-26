@@ -384,6 +384,15 @@ class MainWindow(QMainWindow):
             self._record_control.close_control()
         self._recorder = None
         self._record_control = None
+        if getattr(engine, "stopped_for_hook_errors", False):
+            from .applog import log_file
+
+            QMessageBox.warning(
+                self,
+                "Record simulation",
+                "Recording stopped after repeated capture errors.\n"
+                f"Details are in {log_file()}",
+            )
         if not result.steps:
             self.statusBar().showMessage("Recording stopped with no steps.", 4000)
             return

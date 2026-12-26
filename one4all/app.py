@@ -27,6 +27,9 @@ def main(argv=None) -> int:
     if sys.stderr is None:
         sys.stderr = open(os.devnull, "w", encoding="utf-8")
     args, qt_args = ap.parse_known_args(argv)
+    from .applog import configure_logging
+
+    configure_logging()
     if args.export_web:
         from elearn.export import export_web
 

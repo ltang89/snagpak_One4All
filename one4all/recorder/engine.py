@@ -61,9 +61,14 @@ class RecorderEngine:
         self._start_hooks = start_hooks
         self._splice: tuple[Course, str, str, str] | None = None
         self._stopping = False
+        self._hook_failures = 0
+        self.stopped_for_hook_errors = False
+        self.hook_error_limit = 5
 
     def start(self) -> None:
         live = self._should_start_hooks()
+        self._hook_failures = 0
+        self.stopped_for_hook_errors = False
         try:
             if live and self.hooks is None:
                 support = recording_support()
@@ -132,12 +137,25 @@ class RecorderEngine:
             return
         self._release_hooks()
 
-    def _on_hook_error(self) -> None:
-        log.error("Stopping recording after a hook callback error")
+    def _on_hook_error(self, exc: BaseException | None = None) -> None:
+        self._hook_failures += 1
+        log.error(
+            "Recorder hook event failed (%s/%s): %s",
+            self._hook_failures,
+            self.hook_error_limit,
+            exc or "unknown error",
+        )
+        if self._hook_failures < self.hook_error_limit:
+            return
+        self.stopped_for_hook_errors = True
+        log.error("Stopping recording after %s consecutive hook callback errors", self._hook_failures)
         try:
             self.stop()
         except Exception:
             log.exception("Failed to stop recording after hook error")
+
+    def _note_hook_success(self) -> None:
+        self._hook_failures = 0
 
     def _release_hooks(self) -> None:
         if not self.hooks_started or self.hooks is None:
@@ -169,9 +187,17 @@ class RecorderEngine:
             return
         from one4all.recorder.hooks import PynputHooks
 
+        def on_mouse_down(x, y, button):
+            self.session.handle_mouse_down(x, y, button=button)
+            self._note_hook_success()
+
+        def on_key(key, char, modifiers):
+            self.session.handle_key(key, char=char, modifiers=modifiers)
+            self._note_hook_success()
+
         self.hooks = PynputHooks(
-            on_mouse_down=lambda x, y, button: self.session.handle_mouse_down(x, y, button=button),
-            on_key=lambda key, char, modifiers: self.session.handle_key(key, char=char, modifiers=modifiers),
+            on_mouse_down=on_mouse_down,
+            on_key=on_key,
             on_error=self._on_hook_error,
         )
 

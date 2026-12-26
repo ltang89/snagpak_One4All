@@ -147,6 +147,7 @@ def pyinstaller(py: Path, work: Path) -> Path:
     cmd += add_data_args(ROOT, sep=":")
     for h in HIDDEN_IMPORTS:
         cmd += ["--hidden-import", h]
+    cmd += ["--collect-submodules", "pynput"]
     for m in EXCLUDED_MODULES:
         cmd += ["--exclude-module", m]
     cmd.append(ROOT / "one4all" / "__main__.py")

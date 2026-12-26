@@ -49,6 +49,49 @@ def _session(tmp_path: Path, grabber=None, overlay=None, **kwargs) -> RecordingS
     return RecordingSession(grabber or FakeGrabber(), config, overlay=overlay, probe=FakeProbe())
 
 
+def test_first_click_from_hook_thread_updates_step_count_and_keeps_recording(qapp, tmp_path):
+    """The first live click updates the floating counter on the Qt thread and keeps recording."""
+    from one4all.recorder.control import RecordingControl, ThreadSafeOverlay
+
+    ctrl = RecordingControl()
+    ctrl.move(400, 400)
+    ctrl.show_recording()
+    qapp.processEvents()
+    overlay = ThreadSafeOverlay(ctrl)
+    engine = RecorderEngine(
+        grabber=FakeGrabber(),
+        media_dir=tmp_path / "media",
+        overlay=overlay,
+        start_hooks=False,
+    )
+    engine.start()
+    result = {}
+
+    def worker():
+        try:
+            engine.session.handle_mouse_down(40, 40, button="left")
+            engine.session.handle_mouse_down(80, 90, button="right")
+            result["error"] = None
+        except Exception as exc:
+            result["error"] = exc
+        from one4all.qt import QTimer
+        QTimer.singleShot(0, qapp.quit)
+
+    thread = threading.Thread(target=worker, daemon=True)
+    thread.start()
+    from one4all.qt import QTimer
+    QTimer.singleShot(3000, qapp.quit)
+    qapp.exec()
+    thread.join(timeout=2)
+    qapp.processEvents()
+    assert result.get("error") is None
+    assert engine.session.stopped is False
+    assert [step.action for step in engine.session.steps] == ["click", "right_click"]
+    assert ctrl.count_label.text() == "2 steps"
+    engine.stop()
+    ctrl.close_control()
+
+
 def test_overlay_hide_from_hook_thread_is_prompt_and_hides_control(qapp):
     from one4all.qt import QTimer
     from one4all.recorder.control import RecordingControl, ThreadSafeOverlay
@@ -314,7 +357,15 @@ def test_stop_hotkey_stops_hooks_and_hook_failures_are_contained(tmp_path):
     )
     engine.hooks = hooks
     engine.start()
+    assert engine.session.stopped is False
+    assert engine.hooks_started is True
+    assert hooks.stopped is False
+    for _ in range(engine.hook_error_limit - 2):
+        engine._on_hook_error(OSError("transient grab error"))
+    assert engine.session.stopped is False
+    engine._on_hook_error(OSError("transient grab error"))
     assert engine.session.stopped is True
+    assert engine.stopped_for_hook_errors is True
     assert engine.hooks_started is False
     assert hooks.stopped is True
     engine.stop()

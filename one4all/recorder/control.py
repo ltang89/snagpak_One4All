@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from one4all.qt import Qt, Slot
+from one4all.qt import Qt, Signal, Slot
 from one4all.qt import QApplication, QHBoxLayout, QLabel, QMetaObject, QObject, QPushButton, QThread, QWidget
 
 
@@ -101,9 +101,15 @@ class RecordingControl(QWidget):
 class _OverlayBridge(QObject):
     """Lives on the GUI thread so hook threads can hide the control promptly."""
 
+    count_changed = Signal(int)
+
     def __init__(self, control: RecordingControl):
         super().__init__()
         self.control = control
+        self._hit_x = 0.0
+        self._hit_y = 0.0
+        self._hit = False
+        self.count_changed.connect(self.count_slot)
         app = QApplication.instance()
         if app is not None:
             self.moveToThread(app.thread())
@@ -126,6 +132,10 @@ class _OverlayBridge(QObject):
     def count_slot(self, count: int) -> None:
         self.control.set_step_count(count)
 
+    @Slot()
+    def contains_slot(self) -> None:
+        self._hit = self.control.contains_global(self._hit_x, self._hit_y)
+
 
 class ThreadSafeOverlay:
     """Hide/show the floating control on the Qt thread before a screenshot grab."""
@@ -145,18 +155,21 @@ class ThreadSafeOverlay:
         self._invoke("restore_slot")
 
     def set_step_count(self, count: int) -> None:
-        self._invoke("count_slot", count)
+        # A queued signal crosses threads. PySide6 invokeMethod cannot take a raw int.
+        self._bridge.count_changed.emit(int(count))
 
     def contains_point(self, x: float, y: float) -> bool:
-        return self.control.contains_global(x, y)
-
-    def _invoke(self, method: str, *args) -> None:
         app = QApplication.instance()
         if app is None or QThread.currentThread() == app.thread():
-            getattr(self._bridge, method)(*args)
+            return self.control.contains_global(x, y)
+        self._bridge._hit_x = float(x)
+        self._bridge._hit_y = float(y)
+        self._invoke("contains_slot")
+        return bool(self._bridge._hit)
+
+    def _invoke(self, method: str) -> None:
+        app = QApplication.instance()
+        if app is None or QThread.currentThread() == app.thread():
+            getattr(self._bridge, method)()
             return
-        conn = Qt.ConnectionType.BlockingQueuedConnection
-        if args:
-            QMetaObject.invokeMethod(self._bridge, method, conn, *args)
-        else:
-            QMetaObject.invokeMethod(self._bridge, method, conn)
+        QMetaObject.invokeMethod(self._bridge, method, Qt.ConnectionType.BlockingQueuedConnection)

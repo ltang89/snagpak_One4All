@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -12,6 +13,8 @@ from one4all.recorder.coords import GrabGeometry, click_to_image_pixels, hotspot
 from one4all.recorder.metadata import write_capture_metadata
 from one4all.recorder.uia import snap_hotspot_to_element
 from one4all.recorder.windowinfo import WindowProbe
+
+log = logging.getLogger(__name__)
 
 PRINTABLE_SKIP = {"enter", "tab", "esc", "escape", "backspace"}
 KEY_STEP_NAMES = {
@@ -154,7 +157,10 @@ class RecordingSession:
             height=self.config.hotspot_h,
         )
         if self.config.snap_to_uia:
-            hotspot = snap_hotspot_to_element(x, y, hotspot, geometry)
+            try:
+                hotspot = snap_hotspot_to_element(x, y, hotspot, geometry)
+            except Exception:
+                log.exception("UI Automation snap failed; keeping the default hotspot")
         action = "right_click" if button == "right" else "click"
         suggestion = "Right-click here" if action == "right_click" else "Click here"
         self._append_step(
@@ -249,7 +255,10 @@ class RecordingSession:
         )
         self.steps.append(step)
         self.caption_suggestions[step.id] = suggestion
-        self._write_sidecar(step)
+        try:
+            self._write_sidecar(step)
+        except Exception:
+            log.exception("Capture metadata sidecar failed for step %s", step.id)
         self._sync_overlay()
         return step
 
