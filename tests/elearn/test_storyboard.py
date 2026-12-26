@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import io
 import json
-import os
 import shutil
-import stat
 import zipfile
 from pathlib import Path
 
@@ -44,16 +42,18 @@ def _set_field(docx_path: Path, item_id: str, text: str) -> None:
     raise AssertionError(f"missing field {item_id}")
 
 
-def test_export_from_a_read_only_course_folder_reports_the_ledger_error(tmp_path):
-    if os.geteuid() == 0:
-        pytest.skip("root can write a read-only directory")
+def test_export_from_a_read_only_course_folder_reports_the_ledger_error(tmp_path, monkeypatch):
     course_dir = _copy_demo(tmp_path)
-    course_dir.chmod(stat.S_IRUSR | stat.S_IXUSR)
-    try:
-        with pytest.raises(StoryboardError, match="export record"):
-            export_storyboard(course_dir, tmp_path / "storyboard.docx")
-    finally:
-        course_dir.chmod(stat.S_IRWXU)
+    real_mkdir = Path.mkdir
+
+    def deny_ledger(self, *args, **kwargs):
+        if self.name == LEDGER_DIR:
+            raise PermissionError("read-only course folder")
+        return real_mkdir(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", deny_ledger)
+    with pytest.raises(StoryboardError, match="export record"):
+        export_storyboard(course_dir, tmp_path / "storyboard.docx")
 
 
 def test_storyboard_contains_lesson_content_and_hidden_ids(tmp_path):
