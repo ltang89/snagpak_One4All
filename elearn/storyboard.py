@@ -342,9 +342,12 @@ def _write_ledger(course_dir: Path, export_id: str, course_id: str, snapshot: di
     ledger = {"export_id": export_id, "course_id": course_id, "fields": fields}
     ledger["sha256"] = _ledger_hash(ledger)
     folder = course_dir / LEDGER_DIR
-    folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{export_id}.json"
-    path.write_text(json.dumps(ledger, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(ledger, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    except OSError as exc:
+        raise StoryboardError(f"cannot write the storyboard export record: {exc}") from exc
     return path
 
 

@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import shutil
+import stat
 import zipfile
 from pathlib import Path
+
+import pytest
 
 from docx import Document
 from docx.oxml.ns import qn
@@ -15,7 +19,7 @@ from PIL import Image
 import elearn_support  # noqa: F401
 from elearn.masks import apply_masks
 from elearn.model import effective_masks, load_course, save_course
-from elearn.storyboard import LEDGER_DIR, export_storyboard, import_storyboard, render_step_thumbnail
+from elearn.storyboard import LEDGER_DIR, StoryboardError, export_storyboard, import_storyboard, render_step_thumbnail
 from elearn_support import DEMO_COURSE
 
 
@@ -38,6 +42,18 @@ def _set_field(docx_path: Path, item_id: str, text: str) -> None:
         document.save(docx_path)
         return
     raise AssertionError(f"missing field {item_id}")
+
+
+def test_export_from_a_read_only_course_folder_reports_the_ledger_error(tmp_path):
+    if os.geteuid() == 0:
+        pytest.skip("root can write a read-only directory")
+    course_dir = _copy_demo(tmp_path)
+    course_dir.chmod(stat.S_IRUSR | stat.S_IXUSR)
+    try:
+        with pytest.raises(StoryboardError, match="export record"):
+            export_storyboard(course_dir, tmp_path / "storyboard.docx")
+    finally:
+        course_dir.chmod(stat.S_IRWXU)
 
 
 def test_storyboard_contains_lesson_content_and_hidden_ids(tmp_path):

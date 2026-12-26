@@ -715,7 +715,11 @@ class CourseEditor(QWidget):
     def export_storyboard(self, dest: str | Path) -> Path | None:
         if self.storyboard is None or self.document is None:
             return None
-        path = self.storyboard[0](self.document.folder, dest, course=self.document.course)
+        try:
+            path = self.storyboard[0](self.document.folder, dest, course=self.document.course)
+        except Exception as exc:
+            QMessageBox.warning(self, "Export storyboard", str(exc))
+            return None
         self.status.emit(f"Exported {Path(dest).name}")
         return Path(path)
 

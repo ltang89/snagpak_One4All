@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Similar-screen matching can be cancelled when the course is closed, opened, created, or undone. A match that finishes after the course changed is dropped, and linking a screen that is no longer in the course shows a message instead of failing.
 - Storyboard export and import use the open course and do not save. Import is one undo step. A version 1 course stays version 1 on disk until the author saves. Views refresh after an import even when a caption field has focus.
+- Flatpak storyboard smoke test exports a writable copy of the demo course. The installed course folder is read-only, and export records its baseline beside the course.
 
 ### Changed
 

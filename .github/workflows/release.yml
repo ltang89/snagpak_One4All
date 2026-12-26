@@ -106,7 +106,7 @@ jobs:
           echo "$OUT"
           echo "$OUT" | grep -q "$VERSION"
           flatpak run --command=sh io.github.ltang89.One4All -c 'test -f /app/lib/one4all/elearn/player/index.html && test -f /app/lib/one4all/elearn/schema/course.schema.json'
-          flatpak run --command=sh io.github.ltang89.One4All -c 'PYTHONPATH=/app/lib/one4all python3 -c "from elearn.storyboard import export_storyboard; export_storyboard(\"/app/lib/one4all/elearn/examples/demo_course\", \"/tmp/storyboard.docx\"); import os; assert os.path.getsize(\"/tmp/storyboard.docx\") > 1000"'
+          flatpak run --command=sh io.github.ltang89.One4All -c 'cp -a /app/lib/one4all/elearn/examples/demo_course /tmp/demo_course && PYTHONPATH=/app/lib/one4all python3 -c "from elearn.storyboard import export_storyboard; export_storyboard(\"/tmp/demo_course\", \"/tmp/storyboard.docx\"); import os; assert os.path.getsize(\"/tmp/storyboard.docx\") > 1000"'
 
       - name: Upload Flatpak bundle
         uses: actions/upload-artifact@v4
