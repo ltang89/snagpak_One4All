@@ -18,6 +18,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Shared screenshot library in `elearn/`: steps and image blocks can reference one asset, so replacing that asset updates every use. Similar screens are suggested from capture metadata, dHash, and content-tile change, with confirm, reject, and unlink. Cropped and Cut Out edits stay linked to the original capture. Imported crops are matched with local feature search. Lessons can declare learning objectives; quiz items and sim steps can be tagged to them.
 - Course editor wiring: Export storyboard and Import storyboard edits show the change report and conflicts before applying. The screenshot library lists assets with use counts, replaces an asset and reports changed hotspots, and suggests similar screens on a background thread. Opening a version 1 course offers to add its screenshots to the library. Learning objectives are editable per lesson, quiz items and Test Me steps can be tagged, and objective warnings appear in the editor and before export.
 
+### Fixed
+
+- Similar-screen matching can be cancelled when the course is closed, opened, created, or undone. A match that finishes after the course changed is dropped, and linking a screen that is no longer in the course shows a message instead of failing.
+- Storyboard export and import use the open course and do not save. Import is one undo step. A version 1 course stays version 1 on disk until the author saves. Views refresh after an import even when a caption field has focus.
+
 ### Changed
 
 - Ported Qt from PyQt5/PyQt6 to PySide6 (LGPL) and dropped Windows 8.1. Targets are Windows 10/11 and Linux (Wayland + X11).

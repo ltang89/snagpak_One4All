@@ -51,3 +51,7 @@ class _Worker(QObject):
             self.finished.emit(self._work())
         except Exception as exc:
             self.failed.emit(str(exc))
+        finally:
+            # Quit from the worker thread so a GUI thread blocked in wait()
+            # does not have to process the finished signal first.
+            QThread.currentThread().quit()

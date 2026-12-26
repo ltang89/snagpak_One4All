@@ -187,9 +187,9 @@ def test_similar_screens_are_found_off_the_ui_thread(qapp, tmp_path, monkeypatch
 
     real = workspace.suggest_matches
 
-    def slow(course, course_dir):
+    def slow(course, course_dir, cancel=None):
         time.sleep(0.35)
-        return real(course, course_dir)
+        return real(course, course_dir, cancel=cancel)
 
     monkeypatch.setattr(workspace, "suggest_matches", slow)
     started = time.perf_counter()

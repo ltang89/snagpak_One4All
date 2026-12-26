@@ -193,6 +193,10 @@ class SimPanel(QWidget):
     def select_relative_step(self, delta: int) -> None:
         self.filmstrip.select_relative(delta)
 
+    def _show_text(self, field, value: str) -> None:
+        if field.text() != value:
+            field.setText(value)
+
     def _load_step(self) -> None:
         document = self.document
         step = document.step if document else None
@@ -201,14 +205,20 @@ class SimPanel(QWidget):
             return
         self._loading = True
         self.action.setCurrentIndex(max(0, self.action.findData(step.action)))
-        self.key.setText(step.key)
+        fields = (self.key, self.caption, self.hint, self.answers, self.field_name)
+        blocked = [field.blockSignals(True) for field in fields]
+        self._show_text(self.key, step.key)
         self.key.setEnabled(step.action == "key")
-        self.caption.setText(step.caption)
-        self.hint.setText(step.hint)
-        self.answers.setPlainText("\n".join(answer for answer in step.accepted_answers if answer))
+        self._show_text(self.caption, step.caption)
+        self._show_text(self.hint, step.hint)
+        answers = "\n".join(answer for answer in step.accepted_answers if answer)
+        if self.answers.toPlainText() != answers:
+            self.answers.setPlainText(answers)
         self.answers.setEnabled(step.action == "type")
-        self.field_name.setText(step.field_name)
+        self._show_text(self.field_name, step.field_name)
         self.field_name.setEnabled(step.action == "type")
+        for field, was_blocked in zip(fields, blocked):
+            field.blockSignals(was_blocked)
         self.objectives.set_objectives(course_objectives(document.course), step.objectives)
         image = document.folder / step.screenshot
         self.stage.show_step(sim, step, image if image.is_file() else "")

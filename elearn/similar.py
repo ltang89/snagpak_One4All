@@ -53,7 +53,12 @@ def pair_key(left: str, right: str) -> list[str]:
     return sorted((left, right))
 
 
-def suggest_matches(course: Course, course_dir: str | Path) -> list[Suggestion]:
+def suggest_matches(course: Course, course_dir: str | Path, cancel=None) -> list[Suggestion]:
+    """Return similar-screen suggestions.
+
+    *cancel*, if given, is called between pairs. When it returns true the search
+    stops and the partial result is discarded.
+    """
     prepared = _prepare(course, course_dir)
     tree = _BKTree()
     for item in prepared:
@@ -62,6 +67,8 @@ def suggest_matches(course: Course, course_dir: str | Path) -> list[Suggestion]:
     claimed: set[str] = set()
     missing_capture = [item for item in prepared if not item.has_capture]
     for item in prepared:
+        if cancel is not None and cancel():
+            return []
         if item.asset_id in claimed:
             continue
         best: Suggestion | None = None
@@ -73,6 +80,8 @@ def suggest_matches(course: Course, course_dir: str | Path) -> list[Suggestion]:
         else:
             candidates = list(prepared)
         for other in candidates:
+            if cancel is not None and cancel():
+                return []
             if other.asset_id == item.asset_id or other.asset_id in claimed or other.asset_id in seen:
                 continue
             seen.add(other.asset_id)

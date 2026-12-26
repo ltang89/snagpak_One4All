@@ -72,11 +72,17 @@ class ImportReport:
         return head + "\n" + "\n".join(lines)
 
 
-def export_storyboard(course_path: str | Path, out_docx: str | Path) -> Path:
-    """Write one .docx storyboard for *course_path*."""
+def export_storyboard(course_path: str | Path, out_docx: str | Path, course: Course | None = None) -> Path:
+    """Write one .docx storyboard for *course_path*.
+
+    Pass *course* to export the in-memory document. The course file is not written.
+    """
     course_dir = course_dir_from(course_path)
-    course = load_course(course_dir)
-    raw = json.loads((course_dir / "course.json").read_text(encoding="utf-8"))
+    if course is None:
+        course = load_course(course_dir)
+        raw = json.loads((course_dir / "course.json").read_text(encoding="utf-8"))
+    else:
+        raw = course.to_dict()
     document = Document()
     document.core_properties.title = f"{course.title} storyboard"
     document.core_properties.comments = f"course:{course.id}"
@@ -113,14 +119,19 @@ def import_storyboard(
     docx_path: str | Path,
     *,
     apply: bool = False,
+    course: Course | None = None,
 ) -> ImportReport:
     """Read SME edits from *docx_path* and report them.
 
     Nothing is written unless *apply* is true. A field the course changed after
     the storyboard was exported is reported as a conflict and left alone.
+    Pass *course* to compare and apply against the in-memory document. In that
+    case the course file is left unchanged even when *apply* is true.
     """
     course_dir = course_dir_from(course_path)
-    course = load_course(course_dir)
+    persist = course is None
+    if course is None:
+        course = load_course(course_dir)
     returned, export_id = _read_fields(Path(docx_path))
     ledger = _load_ledger(course_dir, export_id, course.id)
     if ledger is not None:
@@ -152,7 +163,8 @@ def import_storyboard(
     if apply and pending:
         for item_id, after in pending:
             _assign(course, item_id, after)
-        save_course(course, course_dir)
+        if persist:
+            save_course(course, course_dir)
         report.applied = True
     return report
 

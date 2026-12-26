@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 from pathlib import Path
 
 from elearn.export import export_cmi5, export_scorm12, export_scorm2004, export_web
@@ -41,6 +43,10 @@ from one4all.qt import (
     QWidget,
 )
 from one4all.recorder.preview import open_course_preview
+
+# Match jobs that outlived their editor. Kept alive until the thread stops so a
+# running QThread is never destroyed with the window.
+_ORPHAN_MATCHES: list[BackgroundJob] = []
 
 EXPORTERS = {
     "scorm12": ("SCORM 1.2", export_scorm12),
@@ -104,6 +110,8 @@ class CourseEditor(QWidget):
         self._holder = _Holder()
         self._job: BackgroundJob | None = None
         self._match_job: BackgroundJob | None = None
+        self._match_token = 0
+        self._match_cancel: threading.Event | None = None
         self._refreshing = False
         self.last_replace_report = None
         self.last_storyboard_report = None
@@ -186,6 +194,7 @@ class CourseEditor(QWidget):
     def open_course(self, folder: str | Path) -> None:
         if not self.confirm_leave():
             return
+        self._stop_match()
         opened = Path(folder)
         legacy = _file_schema_version(opened) == 1
         self._holder.document = CourseDocument.open(folder, self)
@@ -199,6 +208,7 @@ class CourseEditor(QWidget):
     def new_course(self, folder: str | Path, title: str = "Untitled course") -> None:
         if not self.confirm_leave():
             return
+        self._stop_match()
         self._holder.document = CourseDocument.create(folder, title, self)
         self._holder.document.changed.connect(self.refresh)
         self.refresh()
@@ -306,23 +316,36 @@ class CourseEditor(QWidget):
             return
         snapshot = type(document.course).from_dict(document.course.to_dict())
         folder = document.folder
+        self._match_cancel = threading.Event()
+        token = self._match_token
+        cancel = self._match_cancel.is_set
         self.status.emit("Looking for similar screens…")
-        job = BackgroundJob(lambda: suggest_matches(snapshot, folder), self)
+        job = BackgroundJob(lambda: suggest_matches(snapshot, folder, cancel=cancel), self)
+        job.match_token = token
         self._match_job = job
         job.finished.connect(self._similar_ready)
         job.failed.connect(lambda message: QMessageBox.warning(self, "Similar screens", message))
         job.start()
 
     def wait_for_similar(self) -> None:
-        if self._match_job is not None:
-            self._match_job.wait()
-            from one4all.qt import QApplication
+        job = self._match_job
+        if job is None:
+            return
+        from one4all.qt import QApplication
 
-            app = QApplication.instance()
+        app = QApplication.instance()
+        deadline = time.monotonic() + 30
+        while job._thread.isRunning() and time.monotonic() < deadline:
+            job.wait(50)
             if app is not None:
                 app.processEvents()
+        if app is not None:
+            app.processEvents()
 
     def _similar_ready(self, suggestions) -> None:
+        job = self.sender()
+        if job is not self._match_job or getattr(job, "match_token", None) != self._match_token:
+            return
         self.last_suggestions = list(suggestions or [])
         self.status.emit(f"{len(self.last_suggestions)} similar screen(s)")
         if not self.show_suggestions or self.document is None:
@@ -336,10 +359,41 @@ class CourseEditor(QWidget):
         document = self.document
         if document is None:
             return
+        ids = {asset.id for asset in document.course.assets}
+        if asset_id not in ids or match_id not in ids:
+            QMessageBox.information(
+                self,
+                "Similar screens",
+                "Those screens are no longer in this course. Look for similar screens again.",
+            )
+            return
         document.edit(
             "Link similar screens",
             lambda: accept_match(document.course, document.folder, asset_id, match_id),
         )
+
+    def _stop_match(self) -> None:
+        """Cancel a running match, wait briefly, and never destroy a live thread."""
+        if self._match_cancel is not None:
+            self._match_cancel.set()
+        self._match_token += 1
+        self.last_suggestions = []
+        job = self._match_job
+        self._match_job = None
+        if job is None:
+            return
+        job.wait(2000)
+        if job._thread.isRunning():
+            job.setParent(None)
+            _ORPHAN_MATCHES.append(job)
+
+            def release(*_args, held=job) -> None:
+                if held._thread.isRunning():
+                    return
+                if held in _ORPHAN_MATCHES:
+                    _ORPHAN_MATCHES.remove(held)
+
+            job._thread.finished.connect(release)
 
     def reject_similar(self, asset_id: str, match_id: str) -> None:
         document = self.document
@@ -365,11 +419,13 @@ class CourseEditor(QWidget):
 
     def undo(self) -> None:
         if self.document is not None:
+            self._stop_match()
             self._force_refresh = True
             self.document.undo()
 
     def redo(self) -> None:
         if self.document is not None:
+            self._stop_match()
             self._force_refresh = True
             self.document.redo()
 
@@ -460,17 +516,23 @@ class CourseEditor(QWidget):
             if document is None:
                 self._show_empty()
                 return
-            if self.title.text() != document.course.title and not self.title.hasFocus():
+            if self.title.text() != document.course.title:
+                blocked = self.title.blockSignals(True)
                 self.title.setText(document.course.title)
+                self.title.blockSignals(blocked)
             key = self._structure_key()
-            editing = self._field_has_focus()
-            if key == self._view_key and editing and not self._force_refresh:
-                self.outline.refresh()
-                return
+            # Rebuilding the lesson page destroys the field being typed in.
+            # Other views still refresh so an import or undo is visible.
+            keep_page = (
+                key == self._view_key
+                and not self._force_refresh
+                and self._focus_inside(self.page)
+            )
             self._view_key = key
             self._force_refresh = False
             self.outline.refresh()
-            self.page.refresh()
+            if not keep_page:
+                self.page.refresh()
             self.filmstrip.refresh()
             self.sim_panel.refresh()
             self.objectives.refresh()
@@ -646,8 +708,6 @@ class CourseEditor(QWidget):
     def _export_storyboard(self) -> None:
         if self.storyboard is None or self.document is None:
             return
-        if self.save() is None:
-            return
         dest, _ = QFileDialog.getSaveFileName(self, "Export storyboard", f"{self.document.course.id}-storyboard.docx", "Word (*.docx)")
         if dest:
             self.export_storyboard(dest)
@@ -655,9 +715,7 @@ class CourseEditor(QWidget):
     def export_storyboard(self, dest: str | Path) -> Path | None:
         if self.storyboard is None or self.document is None:
             return None
-        if self.save() is None:
-            return None
-        path = self.storyboard[0](self.document.folder, dest)
+        path = self.storyboard[0](self.document.folder, dest, course=self.document.course)
         self.status.emit(f"Exported {Path(dest).name}")
         return Path(path)
 
@@ -672,19 +730,18 @@ class CourseEditor(QWidget):
         """Show the storyboard report, then apply only if the author confirms."""
         if self.storyboard is None or self.document is None:
             return False
-        if self.document.dirty and self.save() is None:
-            return False
-        report = self.storyboard[1](self.document.folder, path, apply=False)
+        document = self.document
+        report = self.storyboard[1](document.folder, path, apply=False, course=document.course)
         self.last_storyboard_report = report
         if not self.confirm_storyboard_report(report):
             self.status.emit("Storyboard edits were not applied.")
             return False
-        self.storyboard[1](self.document.folder, path, apply=True)
-        folder = self.document.folder
-        document = CourseDocument.open(folder, self)
-        self._holder.document = document
-        document.changed.connect(self.refresh)
-        self._select_first_sim()
+
+        def apply() -> None:
+            self.storyboard[1](document.folder, path, apply=True, course=document.course)
+
+        document.edit("Import storyboard", apply)
+        self._force_refresh = True
         self.refresh()
         self.status.emit("Applied storyboard edits.")
         return True
@@ -718,8 +775,7 @@ class CourseEditor(QWidget):
 
     def shutdown(self) -> None:
         self.filmstrip.shutdown()
-        if self._match_job is not None:
-            self._match_job.wait()
+        self._stop_match()
 
     def closeEvent(self, event) -> None:
         self.shutdown()
@@ -746,6 +802,12 @@ class CourseEditor(QWidget):
 
         focus = QApplication.focusWidget()
         return isinstance(focus, (QLineEdit, QPlainTextEdit, QTextEdit)) and self.isAncestorOf(focus)
+
+    def _focus_inside(self, widget) -> bool:
+        from one4all.qt import QApplication
+
+        focus = QApplication.focusWidget()
+        return focus is not None and (focus is widget or widget.isAncestorOf(focus))
 
     def _show_empty(self) -> None:
         self.title.clear()
