@@ -4,10 +4,15 @@ name: Release
 # (portable .zip, Inno Setup .exe) packages when a v* tag is pushed and attaches
 # them (plus SHA256SUMS.txt) to the GitHub Release for that tag.
 # A manual workflow_dispatch run builds and verifies everything but does not publish.
+# Pull requests that touch the packaging build and verify only the Flatpak.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "packaging/**"
+      - ".github/workflows/release.yml"
 
 permissions:
   contents: write
@@ -16,6 +21,7 @@ jobs:
   # .deb, source tarball and AppImage on Ubuntu 22.04 so the AppImage stays
   # compatible with older glibc versions.
   build:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -79,7 +85,7 @@ jobs:
       - name: Install Flatpak and the Freedesktop 25.08 runtime/SDK
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder
+          sudo apt-get install -y flatpak flatpak-builder appstream desktop-file-utils
           flatpak --version
           flatpak-builder --version
           sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
@@ -89,6 +95,11 @@ jobs:
         run: |
           flatpak-builder --user --disable-rofiles-fuse --default-branch=stable --force-clean --repo=fp-repo fp-build-dir \
             packaging/flatpak/io.github.ltang89.One4All.yml
+
+      - name: Validate installed metainfo and desktop entry
+        run: |
+          appstreamcli validate --no-net fp-build-dir/files/share/metainfo/io.github.ltang89.One4All.metainfo.xml
+          desktop-file-validate fp-build-dir/files/share/applications/io.github.ltang89.One4All.desktop
 
       - name: Export Flatpak bundle
         run: |
@@ -114,6 +125,7 @@ jobs:
           if-no-files-found: error
 
   build-windows:
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
