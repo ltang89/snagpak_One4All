@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Record-once click recorder (`one4all/recorder/`): Record simulation turns real clicks into an elearn sim (screenshot + hotspot per click, aggregated type steps, key steps). Pause with Ctrl+Shift+F8, stop with Ctrl+Shift+F9. Typed text is stored in the project as accepted answers. Re-record a step range and replace one screenshot without dropping hotspots, captions, or sim-level masks. Wayland shows a clear "not supported yet" message.
+- Each recorded screenshot gets a sidecar JSON with window title, process name, window rect, monitor id, DPI scale, and a 64-bit dHash (mask rects blanked first). Learner export packages do not include these sidecars.
+- Course editor (`one4all/course_editor/`): a Course workspace with a lesson outline, a scrolling lesson page of Text, Image, Video, Quiz, and Software Sim blocks, and a right-hand simulation step panel. Finished recordings open in the editor. Preview and export use the existing elearn player and packagers.
+- Course editor step canvas: a selected simulation step opens on a large zoomable screenshot, with the hotspot and masks edited directly on the image, a filmstrip for step order, and a blank simulation that can be filled from existing screenshots.
+- Course editor asks Save, Don't Save, or Cancel before opening, creating, or closing over unsaved work. Switching between Editor, Library, and Course keeps the unsaved course in memory. A failed save stays in the editor instead of dropping the edit.
+- Word storyboard export and reimport (`python -m elearn storyboard`, and `one4all --export-storyboard`) for SME review. Sim thumbnails have masks burned in and the hotspot drawn. Reimport reports caption, hint, and text edits and writes them only with `--apply`. Windows, Snap, Flatpak, and Debian packages ship python-docx and lxml.
+- Preview review comments: pin a comment on a block or sim step, resolve it, and download or import `review.json`. LMS exports do not include review mode.
+- Shared screenshot library in `elearn/`: steps and image blocks can reference one asset, so replacing that asset updates every use. Similar screens are suggested from capture metadata, dHash, and content-tile change, with confirm, reject, and unlink. Cropped and Cut Out edits stay linked to the original capture. Imported crops are matched with local feature search. Lessons can declare learning objectives; quiz items and sim steps can be tagged to them.
+- Course editor wiring: Export storyboard and Import storyboard edits show the change report and conflicts before applying. The screenshot library lists assets with use counts, replaces an asset and reports changed hotspots, and suggests similar screens on a background thread. Opening a version 1 course offers to add its screenshots to the library. Learning objectives are editable per lesson, quiz items and Test Me steps can be tagged, and objective warnings appear in the editor and before export.
+
+### Fixed
+
+- Similar-screen matching can be cancelled when the course is closed, opened, created, or undone. A match that finishes after the course changed is dropped, and linking a screen that is no longer in the course shows a message instead of failing.
+- Storyboard export and import use the open course and do not save. Import is one undo step. A version 1 course stays version 1 on disk until the author saves. Views refresh after an import even when a caption field has focus.
+- Flatpak storyboard smoke test exports a writable copy of the demo course. The installed course folder is read-only, and export records its baseline beside the course.
+
 ### Changed
 
 - Ported Qt from PyQt5/PyQt6 to PySide6 (LGPL) and dropped Windows 8.1. Targets are Windows 10/11 and Linux (Wayland + X11).

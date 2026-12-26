@@ -1,10 +1,12 @@
-"""Main window: capture bar, default-open Library sidebar, Editor / Library switcher."""
+"""Main window: capture bar, default-open Library sidebar, Editor / Library / Course switcher."""
 from __future__ import annotations
 
 import sys
 
 from .qt import qt_exec, QSize, Qt, QTimer
 from .qt import QAction, QActionGroup, QImage, QKeySequence
+from pathlib import Path
+
 from .qt import (QApplication, QComboBox, QFileDialog, QInputDialog, QLabel,
                              QMainWindow, QMenu, QMessageBox, QSizePolicy, QSplitter,
                              QStackedWidget, QStatusBar, QSystemTrayIcon, QToolBar, QWidget)
@@ -15,11 +17,28 @@ from .capture import (CaptureCancelled, CaptureEngine, CaptureError, _looks_blan
                              grab_fullscreen_silent, is_flatpak, is_snap, session_info)
 from .region_overlay import RegionCaptureOverlay, virtual_desktop_geometry
 from .config import Settings
+from .course_editor import CourseEditor
 from .editor import EditorWidget
 from .icons import app_icon, icon
 from .library import Library
 from .library_view import LibrarySidebarPanel, LibraryView
 from .settings_dialog import SettingsDialog
+
+
+def _rmtree_if_empty_course(course_dir) -> None:
+    from pathlib import Path
+    import shutil
+
+    path = Path(course_dir)
+    if not path.exists():
+        return
+    leftover = [p for p in path.rglob("*") if p.is_file()]
+    if leftover:
+        return
+    shutil.rmtree(path, ignore_errors=True)
+    parent = path.parent
+    if parent.is_dir() and not any(parent.iterdir()):
+        parent.rmdir()
 
 STYLE = """
 QMainWindow, QWidget { font-size: 10pt; }
@@ -58,14 +77,16 @@ class MainWindow(QMainWindow):
         self.resize(1460, 920)
         self.setStyleSheet(STYLE)
 
-        # v3.1: workspace (Editor / Library) on the left, default-open Library sidebar on the RIGHT
+        # v3.1: workspace (Editor / Library / Course) on the left, default-open Library sidebar on the RIGHT
         self.splitter = QSplitter()
         self.sidebar_panel = LibrarySidebarPanel(self.library)
         self.stack = QStackedWidget()
         self.editor = EditorWidget(self.library, self.settings)
         self.library_view = LibraryView(self.library, sidebar_panel=self.sidebar_panel)
+        self.course_editor = CourseEditor()
         self.stack.addWidget(self.editor)
         self.stack.addWidget(self.library_view)
+        self.stack.addWidget(self.course_editor)
         self.splitter.addWidget(self.stack)
         self.splitter.addWidget(self.sidebar_panel)
         self.splitter.setSizes([1230, 230])
@@ -83,6 +104,10 @@ class MainWindow(QMainWindow):
         self.library_view.status.connect(lambda m: self.statusBar().showMessage(m, 4000))
         self.library_view.open_requested.connect(self.open_in_editor)
         self.library_view.changed.connect(self._library_changed)
+        self.course_editor.status.connect(lambda m: self.statusBar().showMessage(m, 4000))
+        self.course_editor.record_sim_requested.connect(self._record_sim_into_course)
+        self.course_editor.rerecord_requested.connect(self._rerecord_course_range)
+        self.course_editor.replace_requested.connect(self._replace_course_screen)
         self.editor.tray.action_requested.connect(self._tray_action)
         self.editor.blank_canvas_requested.connect(self.add_blank_canvas)
         self.editor.refresh_tray()
@@ -91,6 +116,14 @@ class MainWindow(QMainWindow):
             self.editor.open_capture(recent[0]["id"])
         self._region_overlay: RegionCaptureOverlay | None = None
         self._win_hotkey = None
+        self._recorder = None
+        self._record_control = None
+        self._record_mode = "new"
+        self._record_insert_at = None
+        self._record_range = None
+        self._record_poll = QTimer(self)
+        self._record_poll.setInterval(200)
+        self._record_poll.timeout.connect(self._poll_recorder)
         self._tray_icon()
         self._init_windows_hotkey()
         self.show_editor()
@@ -129,6 +162,12 @@ class MainWindow(QMainWindow):
         self._fill_profiles()
         tb.addWidget(self.profile_combo)
         tb.addAction(icon("region"), "Capture", self.capture_with_profile).setToolTip("Capture using the selected profile")
+        self.act_record_sim = tb.addAction("Record simulation", self.record_simulation)
+        self.act_record_sim.setShortcut(QKeySequence("Ctrl+Shift+R"))
+        self.act_record_sim.setToolTip(
+            "Record a software simulation from real clicks (Ctrl+Shift+R). "
+            "Stop with Ctrl+Shift+F9, pause with Ctrl+Shift+F8."
+        )
 
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
@@ -137,7 +176,10 @@ class MainWindow(QMainWindow):
         grp = QActionGroup(self)
         self.act_editor = tb.addAction(icon("editor"), "Editor", self.show_editor)
         self.act_library = tb.addAction(icon("library"), "Library", self.show_library)
-        for a in (self.act_editor, self.act_library):
+        self.act_course = tb.addAction(icon("course"), "Course", self.show_course)
+        self.act_course.setShortcut(QKeySequence("Ctrl+Shift+E"))
+        self.act_course.setToolTip("Course editor (Ctrl+Shift+E)")
+        for a in (self.act_editor, self.act_library, self.act_course):
             a.setCheckable(True)
             grp.addAction(a)
         tb.addAction("Settings", self.open_settings).setToolTip("Preferences: Print Screen shortcut, profiles, defaults")
@@ -157,6 +199,7 @@ class MainWindow(QMainWindow):
             m.addAction("Capture Region (Print Screen)", lambda: self.capture("region"))
             m.addAction("Capture Window", lambda: self.capture("window"))
             m.addAction("Capture Full Screen", lambda: self.capture("fullscreen"))
+            m.addAction("Record simulation", self.record_simulation)
             m.addSeparator()
             m.addAction("Show One4All", self._restore_window)
             m.addAction("Quit", QApplication.quit)
@@ -245,14 +288,26 @@ class MainWindow(QMainWindow):
         self.editor.refresh_tray()
 
     def show_editor(self):
+        self.sidebar_panel.show()
         self.stack.setCurrentWidget(self.editor)
         self.act_editor.setChecked(True)
 
     def show_library(self):
         self.editor.save_current()
         self.library_view.refresh()
+        self.sidebar_panel.show()
         self.stack.setCurrentWidget(self.library_view)
         self.act_library.setChecked(True)
+
+    def show_course(self):
+        self.editor.save_current()
+        self.sidebar_panel.hide()
+        self.stack.setCurrentWidget(self.course_editor)
+        self.act_course.setChecked(True)
+
+    def open_course(self, folder):
+        self.course_editor.open_course(folder)
+        self.show_course()
 
     def open_in_editor(self, cid: int):
         self.editor.open_capture(cid)
@@ -264,6 +319,221 @@ class MainWindow(QMainWindow):
                 self.editor.close_capture(cid)
         self.library_view.refresh()
         self.editor.refresh_tray()
+
+    def record_simulation(self):
+        """Start the click recorder, or stop it if a session is already running."""
+        if self._recorder is not None and not self._recorder.session.stopped:
+            self._finish_recording()
+            return
+        from .recorder.control import RecordingControl, ThreadSafeOverlay
+        from .recorder.engine import RecorderEngine, RecorderUnsupported
+        from .recorder.platform import recording_support
+
+        support = recording_support()
+        if not support.supported:
+            QMessageBox.warning(self, "Record simulation", support.message)
+            return
+        notice = (
+            "One4All will record mouse clicks and typed text into the course project. "
+            "Typed text is stored as accepted answers, including anything entered while recording. "
+            "Pause with Ctrl+Shift+F8 before typing secrets. Stop with Ctrl+Shift+F9."
+        )
+        answer = QMessageBox.question(
+            self,
+            "Record simulation",
+            notice,
+            QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Ok:
+            return
+        from .config import data_dir
+        stamp = __import__("datetime").datetime.now().strftime("%Y%m%d-%H%M%S")
+        course_dir = data_dir() / "courses" / f"recorded-{stamp}"
+        media_dir = course_dir / "media"
+        control = RecordingControl()
+        overlay = ThreadSafeOverlay(control)
+        engine = RecorderEngine(
+            media_dir=media_dir,
+            overlay=overlay,
+            start_hooks=True,
+        )
+        control.bind(on_pause=self._toggle_record_pause, on_stop=self._finish_recording)
+        try:
+            media_dir.mkdir(parents=True, exist_ok=True)
+            engine.start()
+        except RecorderUnsupported as exc:
+            QMessageBox.warning(self, "Record simulation", str(exc))
+            control.close_control()
+            _rmtree_if_empty_course(course_dir)
+            return
+        except Exception as exc:
+            QMessageBox.warning(self, "Record simulation", f"Could not start recording: {exc}")
+            control.close_control()
+            try:
+                engine.stop()
+            except Exception:
+                pass
+            _rmtree_if_empty_course(course_dir)
+            return
+        self._recorder = engine
+        self._record_control = control
+        self._record_course_dir = course_dir
+        self._record_mode = "new"
+        self._record_insert_at = None
+        self._record_range = None
+        control.show_recording()
+        self._record_poll.start()
+        self.statusBar().showMessage(
+            "Recording simulation. Pause Ctrl+Shift+F8, stop Ctrl+Shift+F9.", 8000
+        )
+
+    def _toggle_record_pause(self):
+        if self._recorder is None:
+            return
+        self._recorder.session.toggle_pause()
+        if self._record_control is not None:
+            self._record_control.set_paused(self._recorder.session.paused)
+
+    def _poll_recorder(self):
+        if self._recorder is None:
+            self._record_poll.stop()
+            return
+        if self._record_control is not None:
+            self._record_control.set_paused(self._recorder.session.paused)
+            self._record_control.set_step_count(len(self._recorder.session.steps))
+        if self._recorder.session.stopped:
+            self._finish_recording()
+
+    def _finish_recording(self):
+        engine = self._recorder
+        if engine is None:
+            return
+        self._record_poll.stop()
+        result = engine.stop()
+        if self._record_control is not None:
+            self._record_control.close_control()
+        self._recorder = None
+        self._record_control = None
+        if getattr(engine, "stopped_for_hook_errors", False):
+            from .applog import log_file
+
+            QMessageBox.warning(
+                self,
+                "Record simulation",
+                "Recording stopped after repeated capture errors.\n"
+                f"Details are in {log_file()}",
+            )
+        if not result.steps:
+            self.statusBar().showMessage("Recording stopped with no steps.", 4000)
+            self._record_mode = "new"
+            return
+        course_dir = getattr(self, "_record_course_dir", None)
+        if course_dir is None:
+            return
+        if self._record_mode == "rerecord" and self.course_editor.document is not None:
+            sim_id, from_step, to_step = self._record_range
+            self.course_editor.apply_recording(
+                engine.session, sim_id=sim_id, from_step=from_step, to_step=to_step
+            )
+            self.course_editor.save()
+            self.show()
+            self.show_course()
+            self._record_mode = "new"
+            return
+        if self._record_mode == "append" and self.course_editor.document is not None:
+            self.course_editor.apply_recording(engine.session, index=self._record_insert_at)
+            self.course_editor.save()
+            self.show()
+            self.show_course()
+            self._record_mode = "new"
+            return
+        from .recorder.project import write_sim_course
+
+        write_sim_course(
+            course_dir,
+            engine.session,
+            course_id=course_dir.name,
+            title="Recorded simulation",
+            fill_captions=True,
+        )
+        self.open_course(course_dir)
+        self.statusBar().showMessage(f"Saved simulation to {course_dir}", 8000)
+        self._record_mode = "new"
+
+    def _record_sim_into_course(self, index: int):
+        document = self.course_editor.document
+        if document is None:
+            QMessageBox.information(self, "Course", "Open or create a course before adding a simulation.")
+            return
+        if not self.course_editor.save_if_dirty():
+            return
+        self._start_course_recording(document.folder, mode="append", insert_at=index)
+
+    def _rerecord_course_range(self, from_step: str, to_step: str):
+        document = self.course_editor.document
+        block = document.block if document is not None else None
+        if document is None or block is None:
+            return
+        if not self.course_editor.save_if_dirty():
+            return
+        self._start_course_recording(
+            document.folder, mode="rerecord", record_range=(block.id, from_step, to_step)
+        )
+
+    def _replace_course_screen(self):
+        self.hide()
+        try:
+            self.course_editor.replace_current_screen()
+            self.course_editor.save()
+        except Exception as exc:
+            QMessageBox.warning(self, "Replace screen", str(exc))
+        finally:
+            self.show()
+            self.raise_()
+            self.activateWindow()
+            self.show_course()
+
+    def _start_course_recording(self, course_dir, *, mode: str, insert_at=None, record_range=None):
+        """Record into an open course. The capture-bar recorder still creates a new course."""
+        if self._recorder is not None and not self._recorder.session.stopped:
+            self.statusBar().showMessage("Stop the current recording first.", 4000)
+            return
+        from .recorder.control import RecordingControl, ThreadSafeOverlay
+        from .recorder.engine import RecorderEngine, RecorderUnsupported
+        from .recorder.platform import recording_support
+
+        support = recording_support()
+        if not support.supported:
+            QMessageBox.warning(self, "Record simulation", support.message)
+            return
+        media_dir = Path(course_dir) / "media"
+        control = RecordingControl()
+        overlay = ThreadSafeOverlay(control)
+        engine = RecorderEngine(media_dir=media_dir, overlay=overlay, start_hooks=True)
+        control.bind(on_pause=self._toggle_record_pause, on_stop=self._finish_recording)
+        try:
+            media_dir.mkdir(parents=True, exist_ok=True)
+            engine.start()
+        except (RecorderUnsupported, Exception) as exc:
+            QMessageBox.warning(self, "Record simulation", f"Could not start recording: {exc}")
+            control.close_control()
+            try:
+                engine.stop()
+            except Exception:
+                pass
+            return
+        self._recorder = engine
+        self._record_control = control
+        self._record_course_dir = Path(course_dir)
+        self._record_mode = mode
+        self._record_insert_at = insert_at
+        self._record_range = record_range
+        control.show_recording()
+        self._record_poll.start()
+        self.hide()
+        self.statusBar().showMessage(
+            "Recording simulation. Pause Ctrl+Shift+F8, stop Ctrl+Shift+F9.", 8000
+        )
 
     def open_settings(self):
         hk_status = self._win_hotkey.status_message if self._win_hotkey is not None else ""
@@ -578,8 +848,29 @@ class MainWindow(QMainWindow):
             self.add_capture(img, title=Path(path).stem, source="file", action="editor")
 
     def closeEvent(self, e):
+        if not self.course_editor.confirm_leave():
+            e.ignore()
+            return
+        self._shutdown_recorder()
         if getattr(self, "_win_hotkey", None) is not None:
             self._win_hotkey.unregister()
         self.editor.shutdown()
+        self.course_editor.shutdown()
         self.settings.save()
         super().closeEvent(e)
+
+    def _shutdown_recorder(self) -> None:
+        poll = getattr(self, "_record_poll", None)
+        if poll is not None:
+            poll.stop()
+        engine = getattr(self, "_recorder", None)
+        if engine is not None:
+            try:
+                engine.stop()
+            except Exception:
+                pass
+            self._recorder = None
+        control = getattr(self, "_record_control", None)
+        if control is not None:
+            control.close_control()
+            self._record_control = None

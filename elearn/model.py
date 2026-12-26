@@ -8,10 +8,12 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
+from elearn.edits import EDIT_KINDS, Edit
 from elearn.language import is_valid_language, normalize_language
+from elearn.migrate import CURRENT_SCHEMA_VERSION, LEGACY_SCHEMA_VERSION, migrate_course_data
 from elearn.paths import is_safe_media_path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = CURRENT_SCHEMA_VERSION
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema" / "course.schema.json"
 
 BLOCK_TYPES = ("text", "image", "video", "quiz", "sim")
@@ -114,6 +116,95 @@ class SimMask:
 
 
 @dataclass
+class CaptureInfo:
+    window_title: str = ""
+    process_name: str = ""
+    window_rect: dict[str, float] = field(default_factory=dict)
+    monitor_id: str = ""
+    dpi_scale: float = 1.0
+    dhash: str = ""
+
+    def present(self) -> bool:
+        return bool(self.window_title or self.process_name or self.dhash)
+
+    def to_dict(self) -> dict[str, Any]:
+        data: dict[str, Any] = {}
+        if self.window_title:
+            data["window_title"] = self.window_title
+        if self.process_name:
+            data["process_name"] = self.process_name
+        if self.window_rect:
+            data["window_rect"] = dict(self.window_rect)
+        if self.monitor_id:
+            data["monitor_id"] = self.monitor_id
+        if self.dpi_scale != 1.0:
+            data["dpi_scale"] = self.dpi_scale
+        if self.dhash:
+            data["dhash"] = self.dhash
+        return data
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any] | None) -> "CaptureInfo":
+        data = data or {}
+        rect = data.get("window_rect") or {}
+        return cls(
+            window_title=str(data.get("window_title") or ""),
+            process_name=str(data.get("process_name") or ""),
+            window_rect={key: float(rect[key]) for key in ("x", "y", "w", "h") if key in rect},
+            monitor_id=str(data.get("monitor_id") or ""),
+            dpi_scale=float(data.get("dpi_scale") or 1.0),
+            dhash=str(data.get("dhash") or ""),
+        )
+
+
+@dataclass
+class Asset:
+    id: str
+    file: str
+    dhash: str = ""
+    capture: CaptureInfo | None = None
+    source: str = ""
+    edits: list[Edit] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        data: dict[str, Any] = {"id": self.id, "file": self.file}
+        if self.dhash:
+            data["dhash"] = self.dhash
+        if self.capture is not None and self.capture.present():
+            data["capture"] = self.capture.to_dict()
+        if self.source:
+            data["source"] = self.source
+        if self.edits:
+            data["edits"] = [edit.to_dict() for edit in self.edits]
+        return data
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Asset":
+        capture = data.get("capture")
+        return cls(
+            id=data["id"],
+            file=data["file"],
+            dhash=str(data.get("dhash") or ""),
+            capture=CaptureInfo.from_dict(capture) if capture else None,
+            source=str(data.get("source") or ""),
+            edits=[Edit.from_dict(item) for item in data.get("edits") or []],
+        )
+
+
+@dataclass
+class Objective:
+    id: str
+    text: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {"id": self.id, "text": self.text}
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Objective":
+        return cls(id=data["id"], text=str(data.get("text") or ""))
+
+
+@dataclass
 class SimStep:
     """One simulation step.
 
@@ -132,6 +223,8 @@ class SimStep:
     masks: list[Mask] = field(default_factory=list)
     opt_out_masks: list[str] = field(default_factory=list)
     field_name: str = ""
+    asset: str = ""
+    objectives: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {
@@ -140,6 +233,10 @@ class SimStep:
             "hotspot": self.hotspot.to_dict(),
             "action": self.action,
         }
+        if self.asset:
+            data["asset"] = self.asset
+        if self.objectives:
+            data["objectives"] = list(self.objectives)
         if self.accepted_answers:
             data["accepted_answers"] = list(self.accepted_answers)
         if self.key:
@@ -160,7 +257,7 @@ class SimStep:
     def from_dict(cls, data: dict[str, Any]) -> "SimStep":
         return cls(
             id=data["id"],
-            screenshot=data["screenshot"],
+            screenshot=str(data.get("screenshot") or ""),
             hotspot=Rect.from_dict(data["hotspot"]),
             action=data["action"],
             accepted_answers=list(data.get("accepted_answers") or []),
@@ -170,6 +267,8 @@ class SimStep:
             masks=[Mask.from_dict(item) for item in data.get("masks") or []],
             opt_out_masks=list(data.get("opt_out_masks") or []),
             field_name=str(data.get("field_name") or ""),
+            asset=str(data.get("asset") or ""),
+            objectives=list(data.get("objectives") or []),
         )
 
 
@@ -202,14 +301,18 @@ class QuizQuestion:
     prompt: str
     kind: str
     options: list[QuizOption] = field(default_factory=list)
+    objectives: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "id": self.id,
             "prompt": self.prompt,
             "kind": self.kind,
             "options": [opt.to_dict() for opt in self.options],
         }
+        if self.objectives:
+            data["objectives"] = list(self.objectives)
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "QuizQuestion":
@@ -218,6 +321,7 @@ class QuizQuestion:
             prompt=data.get("prompt", ""),
             kind=data.get("kind", "single"),
             options=[QuizOption.from_dict(item) for item in data.get("options") or []],
+            objectives=list(data.get("objectives") or []),
         )
 
 
@@ -236,6 +340,7 @@ class Block:
     questions: list[QuizQuestion] = field(default_factory=list)
     steps: list[SimStep] = field(default_factory=list)
     masks: list[SimMask] = field(default_factory=list)
+    asset: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {"id": self.id, "type": self.type}
@@ -244,6 +349,8 @@ class Block:
         elif self.type == "image":
             data["src"] = self.src
             data["alt"] = self.alt
+            if self.asset:
+                data["asset"] = self.asset
             if self.caption:
                 data["caption"] = self.caption
         elif self.type == "video":
@@ -284,6 +391,7 @@ class Block:
             questions=[QuizQuestion.from_dict(item) for item in data.get("questions") or []],
             steps=[SimStep.from_dict(item) for item in data.get("steps") or []],
             masks=[SimMask.from_dict(item) for item in data.get("masks") or []],
+            asset=str(data.get("asset") or ""),
         )
 
 
@@ -292,13 +400,17 @@ class Lesson:
     id: str
     title: str
     blocks: list[Block] = field(default_factory=list)
+    objectives: list[Objective] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "id": self.id,
             "title": self.title,
             "blocks": [block.to_dict() for block in self.blocks],
         }
+        if self.objectives:
+            data["objectives"] = [objective.to_dict() for objective in self.objectives]
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Lesson":
@@ -306,6 +418,7 @@ class Lesson:
             id=data["id"],
             title=data["title"],
             blocks=[Block.from_dict(item) for item in data.get("blocks") or []],
+            objectives=[Objective.from_dict(item) for item in data.get("objectives") or []],
         )
 
 
@@ -318,6 +431,8 @@ class Course:
     description: str = ""
     language: str = "en"
     pass_score: float = 80.0
+    assets: list[Asset] = field(default_factory=list)
+    rejected_matches: list[list[str]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {
@@ -326,6 +441,10 @@ class Course:
             "title": self.title,
             "lessons": [lesson.to_dict() for lesson in self.lessons],
         }
+        if self.assets:
+            data["assets"] = [asset.to_dict() for asset in self.assets]
+        if self.rejected_matches:
+            data["rejected_matches"] = [list(pair) for pair in self.rejected_matches]
         if self.description:
             data["description"] = self.description
         if self.language:
@@ -335,7 +454,7 @@ class Course:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Course":
-        return cls(
+        course = cls(
             id=data["id"],
             title=data["title"],
             lessons=[Lesson.from_dict(item) for item in data.get("lessons") or []],
@@ -343,7 +462,11 @@ class Course:
             description=str(data.get("description") or ""),
             language=normalize_language(str(data.get("language") or "en")),
             pass_score=float(data.get("pass_score", 80.0)),
+            assets=[Asset.from_dict(item) for item in data.get("assets") or []],
+            rejected_matches=[sorted(pair) for pair in data.get("rejected_matches") or []],
         )
+        _resolve_asset_paths(course)
+        return course
 
     def find_step(self, step_id: str) -> SimStep | None:
         for lesson in self.lessons:
@@ -386,7 +509,7 @@ def _fallback_validate(data: dict[str, Any]) -> list[str]:
     for key in ("schema_version", "id", "title", "lessons"):
         if key not in data:
             errors.append(f"missing {key}")
-    if data.get("schema_version") != SCHEMA_VERSION:
+    if data.get("schema_version") not in (LEGACY_SCHEMA_VERSION, SCHEMA_VERSION):
         errors.append(f"unsupported schema_version {data.get('schema_version')}")
     if not data.get("lessons"):
         errors.append("lessons must not be empty")
@@ -406,6 +529,10 @@ def _fallback_validate(data: dict[str, Any]) -> list[str]:
                 shot = step.get("screenshot")
                 if shot and not is_safe_media_path(str(shot)):
                     errors.append(f"unsafe media path {shot!r}")
+    for asset in data.get("assets") or []:
+        path = asset.get("file")
+        if path and not is_safe_media_path(str(path)):
+            errors.append(f"unsafe media path {path!r}")
     return errors
 
 
@@ -421,10 +548,26 @@ def _semantic_errors(course: Course) -> list[str]:
     take("course", course.id)
     if course.schema_version != SCHEMA_VERSION:
         errors.append(f"unsupported schema_version {course.schema_version}")
+    asset_ids = set()
+    for asset in course.assets:
+        take("asset", asset.id)
+        asset_ids.add(asset.id)
+        if not is_safe_media_path(asset.file):
+            errors.append(f"unsafe media path {asset.file!r}")
+        if asset.source and asset.source not in {item.id for item in course.assets}:
+            errors.append(f"asset {asset.id}: source {asset.source!r} is missing")
+        for edit in asset.edits:
+            if edit.kind not in EDIT_KINDS:
+                errors.append(f"asset {asset.id}: unknown edit {edit.kind!r}")
+    for pair in course.rejected_matches:
+        if len(pair) != 2 or pair[0] not in asset_ids or pair[1] not in asset_ids:
+            errors.append(f"rejected match {pair!r} does not name two assets")
     if course.language and not is_valid_language(course.language):
         errors.append(f"invalid language {course.language!r}")
     for lesson in course.lessons:
         take("lesson", lesson.id)
+        for objective in lesson.objectives:
+            take("objective", objective.id)
         for block in lesson.blocks:
             take("block", block.id)
             if block.type not in BLOCK_TYPES:
@@ -432,6 +575,10 @@ def _semantic_errors(course: Course) -> list[str]:
             for ref in (block.src, block.captions, block.poster):
                 if ref and not is_safe_media_path(ref):
                     errors.append(f"unsafe media path {ref!r}")
+            if block.asset and block.asset not in asset_ids:
+                errors.append(f"block {block.id}: unknown asset {block.asset!r}")
+            if block.type == "image" and not block.src and not block.asset:
+                errors.append(f"image {block.id}: needs src or asset")
             if block.type == "quiz":
                 if not block.questions:
                     errors.append(f"quiz {block.id}: needs at least one question")
@@ -451,6 +598,10 @@ def _semantic_errors(course: Course) -> list[str]:
                     errors.append(f"sim {block.id}: needs at least one step")
                 for step in block.steps:
                     take("step", step.id)
+                    if step.asset and step.asset not in asset_ids:
+                        errors.append(f"step {step.id}: unknown asset {step.asset!r}")
+                    if not step.screenshot and not step.asset:
+                        errors.append(f"step {step.id}: needs screenshot or asset")
                     if step.screenshot and not is_safe_media_path(step.screenshot):
                         errors.append(f"unsafe media path {step.screenshot!r}")
                     if step.action not in SIM_ACTIONS:
@@ -493,6 +644,7 @@ def _semantic_errors(course: Course) -> list[str]:
 
 
 def validate_course_data(data: dict[str, Any]) -> list[str]:
+    data = migrate_course_data(data) if int(data.get("schema_version") or 0) == LEGACY_SCHEMA_VERSION else data
     errors = _schema_errors(data)
     if errors:
         return errors
@@ -525,6 +677,8 @@ def course_json_path(path: str | Path) -> Path:
 def load_course(path: str | Path, *, validate: bool = True) -> Course:
     json_path = course_json_path(path)
     data = json.loads(json_path.read_text(encoding="utf-8"))
+    if int(data.get("schema_version") or 0) == LEGACY_SCHEMA_VERSION:
+        data = migrate_course_data(data)
     if validate:
         errors = validate_course_data(data)
         if errors:
@@ -550,6 +704,10 @@ def mask_applies_to_step(sim: Block, mask: SimMask, step: SimStep) -> bool:
         return False
     ids = [item.id for item in sim.steps]
     if step.id not in ids:
+        return False
+    if mask.from_step and mask.from_step not in ids:
+        return False
+    if mask.to_step and mask.to_step not in ids:
         return False
     start = ids.index(mask.from_step) if mask.from_step else 0
     end = ids.index(mask.to_step) if mask.to_step else len(ids) - 1
@@ -597,8 +755,65 @@ def splice_steps(course: Course, sim_id: str, index: int, steps: list[SimStep]) 
     return sim
 
 
+def replace_step_range(
+    course: Course,
+    sim_id: str,
+    from_step_id: str,
+    to_step_id: str,
+    steps: list[SimStep],
+) -> Block:
+    """Replace an inclusive step range and keep sim-level masks applying by range.
+
+    Masks whose ``from_step`` / ``to_step`` pointed at a replaced id are retargeted
+    to the first / last incoming step so the covered span still follows order.
+    """
+    sim = course.find_sim(sim_id)
+    if sim is None:
+        raise KeyError(f"no sim with id {sim_id!r}")
+    ids = [step.id for step in sim.steps]
+    if from_step_id not in ids:
+        raise KeyError(f"no step with id {from_step_id!r}")
+    if to_step_id not in ids:
+        raise KeyError(f"no step with id {to_step_id!r}")
+    start = ids.index(from_step_id)
+    end = ids.index(to_step_id)
+    if start > end:
+        start, end = end, start
+    incoming = [deepcopy(step) for step in steps]
+    if not incoming:
+        raise ValueError("replacement steps must not be empty")
+    old_slice = sim.steps[start:end + 1]
+    replaced_ids = {step.id for step in old_slice}
+    old_masks = [SimMask.from_dict(mask.to_dict()) for mask in sim.masks]
+    sim.steps[start:end + 1] = incoming
+    first_new = incoming[0].id
+    last_new = incoming[-1].id
+    for mask in sim.masks:
+        if mask.from_step in replaced_ids:
+            mask.from_step = first_new
+        if mask.to_step in replaced_ids:
+            mask.to_step = last_new
+    errors = validate_course(course)
+    if errors:
+        sim.steps[start:start + len(incoming)] = old_slice
+        sim.masks = old_masks
+        raise CourseValidationError(errors)
+    return sim
+
+
 def clone_course(course: Course) -> Course:
     return Course.from_dict(deepcopy(course.to_dict()))
+
+
+def _resolve_asset_paths(course: Course) -> None:
+    by_id = {asset.id: asset for asset in course.assets}
+    for lesson in course.lessons:
+        for block in lesson.blocks:
+            if block.asset and block.asset in by_id:
+                block.src = by_id[block.asset].file
+            for step in block.steps:
+                if step.asset and step.asset in by_id:
+                    step.screenshot = by_id[step.asset].file
 
 
 # Silence unused-import checkers that look at dataclass helpers.

@@ -317,6 +317,7 @@
     var step = block.steps[runtime.step];
     var stage = document.createElement("div");
     stage.className = "sim-stage";
+    stage.setAttribute("data-step", step.id);
     var img = document.createElement("img");
     img.src = step.screenshot;
     img.alt = step.caption || ("Simulation step " + (runtime.step + 1));
@@ -501,7 +502,8 @@
       interactionType: step.action === "type" ? "fill-in" : "choice",
       success: ok,
       response: response,
-      durationMs: Date.now() - runtime.stepStartedAt
+      durationMs: Date.now() - runtime.stepStartedAt,
+      objectives: step.objectives || []
     });
 
     if (ok) {
@@ -667,7 +669,8 @@
             interactionType: question.kind === "multi" ? "choice" : "choice",
             success: ok,
             response: (saved.answers[question.id] || []).join("[,]"),
-            durationMs: 0
+            durationMs: 0,
+            objectives: question.objectives || []
           });
         });
         var total = (block.questions || []).length;
@@ -718,6 +721,7 @@
     if (block.type === "video") {
       var videoWrap = document.createElement("section");
       videoWrap.className = "block video-block";
+      videoWrap.setAttribute("data-block", block.id);
       var video = document.createElement("video");
       video.controls = true;
       video.src = block.src;
@@ -777,6 +781,7 @@
     article.appendChild(nav);
     $("lesson-main").focus();
     maybeComplete();
+    if (window.ElearnReview) window.ElearnReview.refresh();
   }
 
   function searchableItems() {
