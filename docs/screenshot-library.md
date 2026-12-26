@@ -1,91 +1,57 @@
 # Shared screenshot library, similar screens, learning objectives
 
-Status: design draft. Nothing here is implemented yet. The scripts in
-`docs/prototypes/screen_matching/` produced the numbers below; delete them once
-the real modules and tests exist. Run them from the repo root with
-`PYTHONPATH=. python docs/prototypes/screen_matching/tiles.py`.
+Qt-free APIs live in `elearn/`. The editor UI can call them; this package does not draw Qt widgets.
 
 ## Data model (schema version 2)
 
-- `Course.assets`: list of `Asset(id, file, dhash, capture, source, edits)`.
-  `capture` comes from the recorder sidecar (window title, process, window rect,
-  monitor, DPI scale). `dhash` is computed from the file without masks.
+- `Course.assets`: `Asset(id, file, dhash, capture, source, edits)`.
+  `capture` holds the recorder sidecar fields: window title, process, window rect, monitor, DPI scale.
 - `Course.rejected_matches`: sorted pairs of asset ids.
-- Sim steps and image blocks store either `asset` (id) or a path
-  (`screenshot` / `src`) in JSON. In memory the path field is always filled in
-  from the asset, so code that reads `step.screenshot` keeps working.
-- `Lesson.objectives`: list of `Objective(id, text)`. `SimStep.objectives` and
-  `QuizQuestion.objectives` hold objective ids, from any lesson in the course.
-- Version 1 is a subset of version 2, so loading upgrades the version number.
-  Turning paths into assets is a separate, explicit step because it reads files.
+- Sim steps and image blocks may store `asset`. The path field is filled from the asset on load, so existing readers of `step.screenshot` keep working. Version 1 files still load: paths stay until `adopt_screenshot_paths` creates assets.
+- `Lesson.objectives`: `Objective(id, text)`. Quiz questions and sim steps store `objectives` ids.
 
-## One idea for edits and links
+## Edits and links
 
-An asset with a `source` is derived from it by `edits`: crop, cut-out, resize,
-or a retouch that cannot be replayed (arrow, torn edge).
+An asset with a `source` was derived from that asset by `edits`: crop, cut-out, resize, or a retouch that cannot be replayed.
 
-- A cropped or Cut Out edit points at its original capture. Matching compares
-  originals only, so the edit matches through its original.
-- Accepting a match sets `source` on the duplicate. Same-size matches have no
-  edits and show the source picture. An imported crop gets the edits that
-  feature matching inferred, so its framing, hotspots and masks stay valid.
-- Replacing an asset replaces the original at the root, then replays the edits.
-  Edits that cannot be replayed are reported, not guessed.
-- Unlinking gives the step its own copy and records the pair as rejected.
-- Replacement writes a new file. It never overwrites the old one.
+- Matching compares original captures, so a crop or Cut Out matches through its original.
+- Accepting a same-size match points both steps at one asset.
+- Accepting a crop records the inferred crop on the imported asset.
+- Reject stores the pair and the suggestion is not offered again.
+- Unlink copies the picture for that step and remembers the pair as rejected.
+- Replace writes a new file, replays derived edits, and reports steps whose hotspot pixels changed.
 
-## Planned modules
+## Modules
 
-| Module | Contents |
+| Module | Role |
 | --- | --- |
-| `elearn/fingerprint.py` | dHash, moved from the recorder, which re-exports it |
-| `elearn/edits.py` | crop, cut-out, resize, retouch: replay and map coordinates |
-| `elearn/library.py` | add, adopt paths, add edit, replace with report, usage lookup |
-| `elearn/similar.py` | suggestions, accept, reject, unlink |
-| `elearn/features.py` | locate a cropped, resized or cut image inside another |
-| `elearn/diff.py` | changed pixels and changed share of content tiles |
-| `elearn/objectives.py` | warnings, separate from errors that block saving |
+| `elearn/fingerprint.py` | dHash; the recorder re-exports it |
+| `elearn/edits.py` | crop, cut-out, resize |
+| `elearn/diff.py` | content-tile change and hotspot change |
+| `elearn/features.py` | locate a crop, resize, or removed strip |
+| `elearn/library.py` | adopt paths, add edits, replace |
+| `elearn/similar.py` | suggest, accept, reject, unlink |
+| `elearn/objectives.py` | warnings that do not block save |
+| `elearn/migrate.py` | version 1 to version 2 |
 
-Exporters resolve assets to paths, then drop asset records and rejected pairs.
-Window titles and process names must never reach a learner package.
+Learner exports resolve assets to paths and drop asset records, so window titles and process names stay out of the package. Tagged objective ids are kept. cmi5 `answered` statements list those ids as objective activities.
 
-## Matching thresholds (proposed)
+## Thresholds
 
-dHash alone is not enough. On 1600x900 dummy screens a changed clock gives
-distance 0, but two different forms in the same window give only 4. A second
-measure separates them: the share of 32 px tiles with content that changed.
+dHash alone is not enough. A changed clock can leave the hash unchanged, and two different forms in the same window can sit only a few bits apart. A second measure is the share of 32 px tiles with content that changed, after masks from both assets are blanked.
 
 | Pair | dHash distance | Changed content tiles |
 | --- | --- | --- |
-| Same screen, clock changed | 0 | 1.3-1.9% |
-| Same form, more fields filled in | 1-3 | 4-11% |
-| Different form, same window | 4-6 | 44-49% |
-| Different tables, same window | 4-10 | 43-56% |
-| Demo course screens (960x600), all pairs | 5-13 | 31-60% |
+| Same screen, clock changed | 0 | about 2-5% |
+| Same form, more fields filled | 1-3 | 4-11% |
+| Different screen, same window | 4-14 | 44-57% |
 
-- Near-certain: same process and title, distance <= 4, changed tiles <= 3%.
+- Near-certain: same process and window title, distance <= 4, changed tiles <= 8%.
 - Maybe: distance <= 10, changed tiles <= 20%.
-- Masks from both assets are blanked on both images before comparing.
-- At most one suggestion per screenshot, so ten captures of one screen do not
-  produce 45 questions.
+- Feature search runs only when a capture has no metadata or the pictures differ in size. A candidate must rebuild the imported picture with mean pixel error <= 4.
+- At most one suggestion is returned for a screenshot in one pass.
+- A hotspot is flagged when at least 8% of its pixels changed after the replacement is aligned to the old picture.
 
-## Feature matching (unproven)
+## Editor wiring
 
-The prototype uses Pillow only, which avoids adding numpy to every package:
-corner points, a 256-bit patch descriptor, a 1.2-step scale pyramid, then a
-scale-and-offset fit. A removed strip shows up as a second offset at the same
-scale. The run was stopped before it printed any result, so accuracy and speed
-on crops, resizes and cut-outs are not known. The second-offset fit is not
-written. If Pillow is too slow or inaccurate, numpy (BSD) is the fallback.
-
-## Changed hotspots
-
-Align the new picture to the old one, compute a pixel diff, and flag a step when
-enough of its hotspot changed. If the picture size changed, also flag moved
-hotspots with a suggested position. Thresholds still need calibration.
-
-## cmi5
-
-Report objective ids on `answered` statements as `contextActivities.other`
-activities of type `http://adlnet.gov/expapi/activities/objective`. Statements
-stay unchanged for untagged items.
+Call `adopt_screenshot_paths`, `suggest_matches`, `accept_match`, `reject_match`, `unlink_step`, `replace_asset`, and `objective_warnings`. Recorded courses written by `write_sim_course` already adopt sidecar metadata into assets.

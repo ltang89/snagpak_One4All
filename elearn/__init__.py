@@ -11,6 +11,9 @@ from elearn.model import (
     effective_masks,
 )
 from elearn.export import export_web, export_scorm12, export_scorm2004, export_cmi5
+from elearn.library import adopt_screenshot_paths, replace_asset
+from elearn.objectives import objective_warnings
+from elearn.similar import accept_match, reject_match, suggest_matches, unlink_step
 
 __all__ = [
     "Course",

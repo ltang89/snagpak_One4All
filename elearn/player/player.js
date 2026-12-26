@@ -501,7 +501,8 @@
       interactionType: step.action === "type" ? "fill-in" : "choice",
       success: ok,
       response: response,
-      durationMs: Date.now() - runtime.stepStartedAt
+      durationMs: Date.now() - runtime.stepStartedAt,
+      objectives: step.objectives || []
     });
 
     if (ok) {
@@ -667,7 +668,8 @@
             interactionType: question.kind === "multi" ? "choice" : "choice",
             success: ok,
             response: (saved.answers[question.id] || []).join("[,]"),
-            durationMs: 0
+            durationMs: 0,
+            objectives: question.objectives || []
           });
         });
         var total = (block.questions || []).length;
