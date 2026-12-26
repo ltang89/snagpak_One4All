@@ -33,11 +33,14 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = Path(__file__).resolve().parent
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
 APPIMAGETOOL_URL = ("https://github.com/AppImage/appimagetool/releases/download/"
                     "continuous/appimagetool-x86_64.AppImage")
 APPIMAGETOOL_CACHE = Path("/tmp/appimagetool-x86_64.AppImage")
 
-HIDDEN_IMPORTS = ["PySide6.QtDBus", "PySide6.QtSvg", "PySide6.QtNetwork", "PIL", "PIL.Image"]
+HIDDEN_IMPORTS = ["PySide6.QtDBus", "PySide6.QtSvg", "PySide6.QtNetwork", "PIL", "PIL.Image", "pynput", "mss", "elearn", "elearn.export", "elearn.model"]
 EXCLUDED_MODULES = [
     "PySide6.QtWebEngine", "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets",
     "PySide6.QtWebEngineQuick", "PySide6.Qt3DCore", "PySide6.Qt3DRender", "PySide6.Qt3DAnimation",
@@ -137,10 +140,14 @@ def pyinstaller(py: Path, work: Path) -> Path:
     dist, build, spec = work / "dist", work / "build", work / "spec"
     for d in (dist, build):
         shutil.rmtree(d, ignore_errors=True)
+    from pyinstaller_data import add_data_args
+
     cmd = [py, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir", "--name", "one4all",
-           "--paths", ROOT, "--add-data", f"{ROOT / 'one4all' / 'logo.png'}:one4all", "--distpath", dist, "--workpath", build, "--specpath", spec]
+           "--paths", ROOT, "--distpath", dist, "--workpath", build, "--specpath", spec]
+    cmd += add_data_args(ROOT, sep=":")
     for h in HIDDEN_IMPORTS:
         cmd += ["--hidden-import", h]
+    cmd += ["--collect-submodules", "pynput"]
     for m in EXCLUDED_MODULES:
         cmd += ["--exclude-module", m]
     cmd.append(ROOT / "one4all" / "__main__.py")
@@ -186,7 +193,9 @@ def verify_bundle(bundle: Path) -> None:
                 plugins / "iconengines" / "libqsvgicon.so",
                 internal / "PySide6" / "QtDBus.abi3.so",
                 internal / "PySide6" / "QtSvg.abi3.so",
-                internal / "PySide6" / "QtNetwork.abi3.so"]
+                internal / "PySide6" / "QtNetwork.abi3.so",
+                internal / "elearn" / "player" / "index.html",
+                internal / "elearn" / "schema" / "course.schema.json"]
     missing = [str(p.relative_to(bundle)) for p in required if not p.exists()]
     if not (plugins / "imageformats").is_dir() or not any((plugins / "imageformats").iterdir()):
         missing.append("PySide6/Qt/plugins/imageformats")

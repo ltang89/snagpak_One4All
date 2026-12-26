@@ -35,6 +35,8 @@
 - **Select box.** Drag a persistent selection box, resize it by its handles, then right-click to copy the flattened area and right-click to paste it elsewhere as a movable layer.
 - **Library sidebar on the right**, open by default, organized by Dates, Folders and Tags. Captures are saved as real PNG files in `~/Pictures/One4All`, with subfolders that mirror the folders in the app.
 - **Sticky settings.** Each tool remembers the settings you last used.
+- **Record simulation.** Choose **Record simulation** (or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>), do the task in the real app, and each click becomes a sim step. Pause with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F8</kbd> and stop with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F9</kbd>. A red always-on-top control shows that recording is on. Typed text is stored in the project, so pause before entering secrets. Recording needs Windows, or Linux on X11; Wayland is not supported yet. When recording stops, the course opens in the Course editor.
+- **Course editor.** Open **Course** (or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>) to edit a lesson as one scrolling page of blocks. A software simulation can be recorded or started blank and filled from existing screenshots. Selecting a step opens a large canvas: drag or resize the hotspot and masks, zoom with Ctrl and the mouse wheel, and jump between steps on the filmstrip. Save writes `course.json`. Preview opens the existing web player. Export defaults to SCORM 1.2.
 
 ## Install
 
@@ -142,6 +144,18 @@ This removes the launcher, desktop entry and icons. Your captures in `~/Pictures
 | <kbd>Print Screen</kbd> | Capture a region (configurable in Settings) |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> | Capture a window |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> | Capture the full screen |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> | Record a software simulation |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F8</kbd> | Pause or resume simulation recording |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F9</kbd> | Stop simulation recording |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> | Open the Course editor |
+| <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save the open course (Course editor) |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Undo / redo a course edit |
+| <kbd>Ctrl</kbd>+<kbd>P</kbd> | Preview the open course |
+| <kbd>Alt</kbd>+<kbd>Down</kbd> / <kbd>Alt</kbd>+<kbd>Up</kbd> | Next / previous simulation step |
+| <kbd>Enter</kbd> | Edit the selected step caption |
+| Arrow keys | Nudge the selected hotspot or mask (Shift resizes, Ctrl moves by 10 px) |
+| <kbd>Ctrl</kbd>+mouse wheel | Zoom the simulation step canvas |
+| <kbd>Ctrl</kbd>+<kbd>0</kbd> / <kbd>Ctrl</kbd>+<kbd>1</kbd> | Fit the step canvas / show it at 100% |
 | <kbd>V</kbd> | Select |
 | <kbd>P</kbd> | Draw |
 | <kbd>K</kbd> | Erase |

@@ -31,7 +31,7 @@ Please make sure the full suite passes before opening a pull request, and add te
 
 ## Coding style
 
-- Python 3.10 or newer, standard library + PySide6 + Pillow only.
+- Python 3.10 or newer, standard library + PySide6 + Pillow, plus pynput and mss for simulation recording.
 - Follow [PEP 8](https://peps.python.org/pep-0008/): 4-space indentation and clear names.
 - Keep UI work on the Qt main thread and keep capture backends isolated in `one4all/capture.py`.
 - Icons and artwork must be original. Do not add third-party or copyrighted images.

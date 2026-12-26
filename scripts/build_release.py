@@ -72,6 +72,7 @@ def build_deb(ver: str, out: Path) -> Path:
     (root / "usr/bin").mkdir(parents=True)
     (root / "usr/lib/one4all").mkdir(parents=True)
     shutil.copytree(ROOT / "one4all", root / "usr/lib/one4all/one4all", ignore=ignore)
+    shutil.copytree(ROOT / "elearn", root / "usr/lib/one4all/elearn", ignore=ignore)
     launcher = root / "usr/bin/one4all"
     launcher.write_text(LAUNCHER)
     launcher.chmod(0o755)

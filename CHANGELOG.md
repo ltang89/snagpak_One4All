@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Record-once click recorder (`one4all/recorder/`): Record simulation turns real clicks into an elearn sim (screenshot + hotspot per click, aggregated type steps, key steps). Pause with Ctrl+Shift+F8, stop with Ctrl+Shift+F9. Typed text is stored in the project as accepted answers. Re-record a step range and replace one screenshot without dropping hotspots, captions, or sim-level masks. Wayland shows a clear "not supported yet" message.
+- Each recorded screenshot gets a sidecar JSON with window title, process name, window rect, monitor id, DPI scale, and a 64-bit dHash (mask rects blanked first). Learner export packages do not include these sidecars.
+- Course editor (`one4all/course_editor/`): a Course workspace with a lesson outline, a scrolling lesson page of Text, Image, Video, Quiz, and Software Sim blocks, and a right-hand simulation step panel. Finished recordings open in the editor. Preview and export use the existing elearn player and packagers.
+- Course editor step canvas: a selected simulation step opens on a large zoomable screenshot, with the hotspot and masks edited directly on the image, a filmstrip for step order, and a blank simulation that can be filled from existing screenshots.
+- Course editor asks Save, Don't Save, or Cancel before opening, creating, or closing over unsaved work. Switching between Editor, Library, and Course keeps the unsaved course in memory. A failed save stays in the editor instead of dropping the edit.
+
 ### Changed
 
 - Ported Qt from PyQt5/PyQt6 to PySide6 (LGPL) and dropped Windows 8.1. Targets are Windows 10/11 and Linux (Wayland + X11).
